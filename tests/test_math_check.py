@@ -208,3 +208,28 @@ Note: t-statistics in parentheses. * p < 0.1, ** p < 0.05, *** p < 0.01.
 """
     findings = [f for f in _run_math(md) if f.rule_id == "MATH-007"]
     assert findings == []
+
+
+def test_math005_exempts_financial_var_and_math001_clean_tolerance() -> None:
+    from decimal import Decimal
+
+    md = """Table 1. Risk Metrics
+| Portfolio | VaR | Variance |
+| --- | --- | --- |
+| Equity | -2.35% | -0.04 |
+
+Table 2. Totals
+| Item | Rev |
+| --- | --- |
+| A | 120 |
+| B | 95 |
+| Total | 230 |
+"""
+    findings = _run_math(md)
+    m5 = [f for f in findings if f.rule_id == "MATH-005"]
+    assert len(m5) == 1
+    assert m5[0].evidence["column"] == "Variance"
+
+    m1 = [f for f in findings if f.rule_id == "MATH-001"]
+    assert len(m1) == 1
+    assert m1[0].evidence["tolerance"] == Decimal("1.5")

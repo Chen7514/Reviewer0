@@ -220,3 +220,9 @@ Table 2. Credit Spread
     findings = [f for f in _run_recon(md) if f.rule_id == "RECON-007"]
     # 华东区 12.5万元 -> 12.5亿元 (SLIP) & CorpA 1.5bps -> 1.5% (SLIP); 华南区 12500万元 -> 1.25亿元 (VALID!)
     assert len(findings) == 2
+
+
+def test_recon004_zh_generic_count_words_do_not_false_positive() -> None:
+    md = "# 数据\n\n本文样本共有 701 个交易日。全文共 38 篇文献，包含 19 个特征。\n"
+    findings = [f for f in _run_recon(md) if f.rule_id == "RECON-004"]
+    assert findings == []

@@ -114,14 +114,74 @@ def test_cite003_zh_narrative_strips_leading_prepositions() -> None:
     md = """# 实证设计
 
 基于张三等（2023）的方法，并参考李明（2024）的检验框架。
+另参见 Fama 与 French（1993）、Gu、Kelly 与 Xiu（2020）以及 Ariyo 等（2014）。
 
 ## 参考文献
 
 [1] 张三, 王五. (2023). 沪深300波动率建模研究. 金融研究.
 [2] 李明. (2024). 资本市场风险度量实证分析. 经济研究.
+[3] Fama, E. F., & French, K. R. (1993). Common risk factors in returns. Journal of Financial Economics.
+[4] Gu, S., Kelly, B., & Xiu, D. (2020). Empirical asset pricing via machine learning. RFS.
+[5] Ariyo, A. A., et al. (2014). Stock price prediction using ARIMA. UKSim.
 """
     findings = [f for f in _run_cite(md) if f.rule_id == "CITE-003"]
     assert findings == []
+
+
+def test_cite003_first_author_priority_doi_year_and_zh_cue_prefix() -> None:
+    md = """# Literature
+
+Recent evidence comes from Avramov 等（2023）、Sezer 等（2020）和 Kelly 与 Xiu（2023）。
+显著性判断以多重校正后的结果为准（另见 Romano 与 Wolf, 2005）。
+
+## References
+
+[1] Avramov, D., Cheng, S., & Metzker, L. (2023). Machine learning vs. economic restrictions. Management Science, 69(5), 2587–2619. https://doi.org/10.1287/mnsc.2022.4449
+[2] Jiang, J., Kelly, B., & Xiu, D. (2023). (Re-)Imag(in)ing price trends. Journal of Finance, 78(6), 3193–3249. https://doi.org/10.1111/jofi.13268
+[3] Kelly, B., & Xiu, D. (2023). Financial machine learning. Foundations and Trends in Finance, 13(3–4), 205–363.
+[4] Romano, J. P., & Wolf, M. (2005). Stepwise multiple testing as formalized data snooping. Econometrica, 73(4), 1237–1282.
+[5] Sezer, O. B., Gudelek, M. U., & Ozbayoglu, A. M. (2020). Financial time series forecasting with deep learning: A systematic literature review 2005–2019. Applied Soft Computing, 90, 106181.
+"""
+    findings = [f for f in _run_cite(md) if f.rule_id == "CITE-003"]
+    # Zero CRITICAL missing refs; ONLY Jiang (#2) should be flagged as uncited!
+    assert [f.severity for f in findings] == [Severity.WARNING]
+    assert "Reference #2" in findings[0].message
+
+
+def test_cite003_zh_paren_multi_citations_and_cite001_centered_snippet() -> None:
+    md = """# Results
+
+已有研究表明市场存在显著的异象特征（另见张三等，2023；李四，2024）。
+
+""" + ("Long introductory context word " * 8) + """detailed robustness checks appear in Table 4 and follow later.
+
+## 参考文献
+
+[1] 张三, 王五. (2023). 市场异象研究. 金融研究.
+[2] 李四. (2024). 量化策略实证. 经济研究.
+"""
+    findings = _run_cite(md)
+    assert [f for f in findings if f.rule_id == "CITE-003"] == []
+    c1 = [f for f in findings if f.rule_id == "CITE-001"]
+    assert len(c1) == 1
+    assert "Table 4" in c1[0].evidence["quoted_text"]
+
+
+def test_citation_cache_thread_safety(tmp_path: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from reviewer0.engines.citations import _CitationCache
+
+    cache = _CitationCache(tmp_path / "citations.sqlite")
+
+    def worker(i: int) -> dict | None:
+        key = f"crossref:10.1000/test.{i}"
+        cache.set(key, {"status": "found", "title": f"Paper {i}"})
+        return cache.get(key)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(worker, range(12)))
+    assert all(r is not None and r["status"] == "found" for r in results)
 
 
 # --- CITE-005 & CITE-006: Hygiene summary & duplicates ---

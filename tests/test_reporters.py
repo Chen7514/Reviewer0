@@ -45,6 +45,13 @@ Note: * p < 0.10, ** p < 0.05, *** p < 0.01.
     # XSS payload must be escaped inside body and script payload
     assert "<script>alert(1)</script>" not in html_out
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html_out
+    # Clipboard API must have fallback catch handler for file:// context
+    assert ".catch(function()" in html_out
+    # Bilingual toggle, Print/PDF button, print CSS, and clickable hero stat cards
+    assert 'id="langBtn"' in html_out
+    assert 'id="printBtn"' in html_out
+    assert "@media print" in html_out
+    assert 'data-stat-sev="CRITICAL"' in html_out
 
 
 def test_html_reporter_clean_empty_state() -> None:
@@ -169,6 +176,114 @@ def test_local_ui_server_health_index_and_docx_csv_audit(tmp_path: Path) -> None
             raise AssertionError("Expected HTTP 400 for unsupported file extension")
         except urllib.error.HTTPError as exc:
             assert exc.code == 400
+
+        # 5) Multi-sheet .xlsx + .csv keeps friendly names (no temp path leakage)
+        from openpyxl import Workbook
+
+        xlsx_path = tmp_path / "multi.xlsx"
+        wb = Workbook()
+        ws1 = wb.active
+        ws1.title = "SheetA"
+        ws1.append(["Model", "RMSE"])
+        ws1.append(["OLS", 0.145])
+        ws2 = wb.create_sheet("SheetB")
+        ws2.append(["Model", "MAE"])
+        ws2.append(["OLS", 0.112])
+        wb.save(str(xlsx_path))
+
+        multi_payload = json.dumps(
+            {
+                "document": {
+                    "name": "paper.docx",
+                    "content_b64": base64.b64encode(docx_path.read_bytes()).decode("ascii"),
+                },
+                "data_files": [
+                    {
+                        "name": "multi.xlsx",
+                        "content_b64": base64.b64encode(xlsx_path.read_bytes()).decode("ascii"),
+                    },
+                    {
+                        "name": "metrics.csv",
+                        "content_b64": base64.b64encode(csv_bytes).decode("ascii"),
+                    },
+                ],
+                "profile": "academic",
+            }
+        ).encode("utf-8")
+        multi_req = urllib.request.Request(
+            f"{base_url}/api/audit",
+            data=multi_payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(multi_req, timeout=10) as resp:
+            assert resp.status == 200
+            multi_res = json.loads(resp.read().decode("utf-8"))
+            assert multi_res["report"]["data_paths"] == ["multi.xlsx", "multi.xlsx", "metrics.csv"]
+            assert "reviewer0_ui_" not in multi_res["html"]
+
+        # 6) Reject cross-origin POST with HTTP 403
+        xorig_req = urllib.request.Request(
+            f"{base_url}/api/audit",
+            data=multi_payload,
+            headers={"Content-Type": "application/json", "Origin": "https://evil.example"},
+            method="POST",
+        )
+        try:
+            urllib.request.urlopen(xorig_req, timeout=5)
+            raise AssertionError("Expected HTTP 403 for cross-origin POST")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 403
+
+        # 7) Reject non-object JSON payload with HTTP 400
+        list_req = urllib.request.Request(
+            f"{base_url}/api/audit",
+            data=b"[1, 2, 3]",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            urllib.request.urlopen(list_req, timeout=5)
+            raise AssertionError("Expected HTTP 400 for non-object JSON")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 400
+
+        # 8) Reject invalid base64 payload with HTTP 400
+        bad_b64_req = urllib.request.Request(
+            f"{base_url}/api/audit",
+            data=json.dumps({"document": {"name": "a.md", "content_b64": "!!!not-base64!!!"}}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            urllib.request.urlopen(bad_b64_req, timeout=5)
+            raise AssertionError("Expected HTTP 400 for invalid base64")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 400
+
+        # 9) Built-in one-click demo endpoint
+        demo_req = urllib.request.Request(f"{base_url}/api/demo", data=b"", method="POST")
+        with urllib.request.urlopen(demo_req, timeout=10) as resp:
+            assert resp.status == 200
+            demo_res = json.loads(resp.read().decode("utf-8"))
+            assert demo_res["ok"] is True
+            assert demo_res["doc_name"] == "sample_report.docx"
+            assert demo_res["report"]["verdict"] == "REJECTED BY REVIEWER 0"
+            assert demo_res["report"]["counts"]["total"] == 14
+            assert "reviewer0_demo_ui_" not in demo_res["html"]
+
+        # 10) Cross-origin POST to /api/demo is rejected with 403
+        demo_xorig = urllib.request.Request(
+            f"{base_url}/api/demo",
+            data=b"",
+            headers={"Origin": "https://evil.example"},
+            method="POST",
+        )
+        try:
+            urllib.request.urlopen(demo_xorig, timeout=5)
+            raise AssertionError("Expected HTTP 403 for cross-origin /api/demo")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 403
     finally:
         server.shutdown()
         server.server_close()

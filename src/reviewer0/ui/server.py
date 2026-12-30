@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import json
 import re
 import tempfile
@@ -13,6 +14,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from reviewer0 import __version__
 from reviewer0.engines.base import run_audit
@@ -232,9 +234,12 @@ iframe#reportFrame {{
   <header>
     <div class="logo">
       <h1>Reviewer0</h1>
-      <span>v{__version__} &middot; Let Reviewer 0 roast your draft before Reviewer 2 does.</span>
+      <span id="uiTagline">v{__version__} &middot; Let Reviewer 0 roast your draft before Reviewer 2 does.</span>
     </div>
-    <span class="pill-local">Localhost-Only &middot; Zero API Key</span>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <button class="btn" id="uiLangBtn" style="padding:5px 12px;font-size:12px;">中文</button>
+      <span class="pill-local" id="uiLocalPill">Localhost-Only &middot; Zero API Key</span>
+    </div>
   </header>
 
   <section class="panel">
@@ -269,6 +274,7 @@ iframe#reportFrame {{
         </label>
       </div>
       <div class="btn-row">
+        <button class="btn" id="demoBtn">Try Built-in Demo</button>
         <button class="btn" id="clearBtn">Clear</button>
         <button class="btn btn-primary" id="runBtn" disabled>Run Reviewer0 Audit</button>
       </div>
@@ -442,6 +448,63 @@ iframe#reportFrame {{
   document.getElementById('downloadMdBtn').addEventListener('click', function() {{
     if (lastMd) triggerDownload(lastDocName + '_reviewer0_checklist.md', lastMd, 'text/markdown;charset=utf-8');
   }});
+
+  document.getElementById('demoBtn').addEventListener('click', async function() {{
+    var demoBtn = document.getElementById('demoBtn');
+    demoBtn.disabled = true;
+    statusMsg.className = 'status-msg';
+    statusMsg.textContent = 'Running built-in sample audit locally...';
+    try {{
+      var resp = await fetch('/api/demo', {{ method: 'POST' }});
+      var res = await resp.json();
+      if (!resp.ok || !res.ok) {{
+        throw new Error(res.error || 'Demo audit failed');
+      }}
+      docTags.innerHTML = '';
+      var dt = document.createElement('span');
+      dt.className = 'file-tag';
+      dt.textContent = res.doc_name;
+      docTags.appendChild(dt);
+      dataTags.innerHTML = '';
+      (res.data_names || []).forEach(function(n) {{
+        var t = document.createElement('span');
+        t.className = 'file-tag';
+        t.textContent = n;
+        dataTags.appendChild(t);
+      }});
+      lastHtml = res.html;
+      lastMd = res.markdown;
+      lastDocName = 'sample_report';
+      document.getElementById('reportSummary').textContent =
+        res.report.verdict + ' — Score ' + res.report.readiness_score + '/100 (' +
+        res.report.counts.total + ' findings)';
+      document.getElementById('reportFrame').srcdoc = lastHtml;
+      document.getElementById('reportWrap').style.display = 'block';
+      statusMsg.className = 'status-msg status-ok';
+      statusMsg.textContent = 'Built-in demo audited locally in ' + res.elapsed_ms + ' ms.';
+    }} catch (err) {{
+      statusMsg.className = 'status-msg status-err';
+      statusMsg.textContent = 'Error: ' + err.message;
+    }} finally {{
+      demoBtn.disabled = false;
+    }}
+  }});
+
+  var uiLang = 'en';
+  document.getElementById('uiLangBtn').addEventListener('click', function() {{
+    uiLang = uiLang === 'en' ? 'zh' : 'en';
+    var isZh = uiLang === 'zh';
+    document.getElementById('uiLangBtn').textContent = isZh ? 'EN' : '中文';
+    document.getElementById('uiTagline').textContent = isZh
+      ? 'v{__version__} · 在「审稿人 2 号」挑刺之前，让本地「审稿人 0 号」先拷打一遍。'
+      : 'v{__version__} · Let Reviewer 0 roast your draft before Reviewer 2 does.';
+    document.getElementById('uiLocalPill').textContent = isZh ? '仅限本机 · 零 API Key' : 'Localhost-Only · Zero API Key';
+    document.getElementById('demoBtn').textContent = isZh ? '一键试玩示例' : 'Try Built-in Demo';
+    document.getElementById('clearBtn').textContent = isZh ? '清空' : 'Clear';
+    document.getElementById('runBtn').textContent = isZh ? '开始本地体检' : 'Run Reviewer0 Audit';
+    document.getElementById('downloadHtmlBtn').textContent = isZh ? '下载 HTML 报告' : 'Download HTML Report';
+    document.getElementById('downloadMdBtn').textContent = isZh ? '下载 Markdown 清单' : 'Download Markdown Checklist';
+  }});
 }})();
 </script>
 </body>
@@ -469,18 +532,77 @@ class _Reviewer0Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
+    def _is_allowed_local_host(self) -> bool:
+        host_hdr = (self.headers.get("Host") or "").strip()
+        if not host_hdr:
+            return True
+        parsed = urlsplit(f"//{host_hdr}")
+        return parsed.hostname in {"127.0.0.1", "localhost"}
+
+    def _is_allowed_local_origin(self) -> bool:
+        origin = (self.headers.get("Origin") or "").strip()
+        if not origin:
+            return True
+        parsed = urlsplit(origin)
+        expected_port = self.server.server_address[1]
+        return (
+            parsed.scheme == "http"
+            and parsed.hostname in {"127.0.0.1", "localhost"}
+            and parsed.port == expected_port
+        )
+
     def do_GET(self) -> None:  # noqa: N802
-        if self.path in {"/", "/index.html"}:
+        path = urlsplit(self.path).path
+        if path in {"/", "/index.html"}:
             self._send_html(HTTPStatus.OK, _build_index_html())
             return
-        if self.path == "/health":
+        if path == "/health":
             self._send_json(HTTPStatus.OK, {"ok": True, "version": __version__})
             return
         self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "Not found"})
 
+    def _handle_demo(self) -> None:
+        from reviewer0.demo import create_demo_files
+
+        t0 = time.perf_counter()
+        try:
+            with tempfile.TemporaryDirectory(prefix="reviewer0_demo_ui_") as tmpdir:
+                docx_path, csv_path = create_demo_files(tmpdir)
+                document = parse_document(docx_path)
+                document.source_path = "examples/sample_report.docx"
+                data_sources = load_data_sources([csv_path])
+                for ds in data_sources:
+                    ds.source_path = "examples/sample_metrics.csv"
+                report = run_audit(document, data_sources, profile="academic")
+                elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "ok": True,
+                        "elapsed_ms": elapsed_ms,
+                        "doc_name": "sample_report.docx",
+                        "data_names": ["sample_metrics.csv"],
+                        "report": report.to_dict(),
+                        "html": render_html(report),
+                        "markdown": render_markdown(report),
+                    },
+                )
+        except Exception as exc:
+            self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": str(exc)})
+
     def do_POST(self) -> None:  # noqa: N802
-        if self.path != "/api/audit":
+        path = urlsplit(self.path).path
+        if path not in {"/api/audit", "/api/demo"}:
             self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "Not found"})
+            return
+        if not self._is_allowed_local_host() or not self._is_allowed_local_origin():
+            self._send_json(
+                HTTPStatus.FORBIDDEN,
+                {"ok": False, "error": "Cross-origin or non-local requests are forbidden."},
+            )
+            return
+        if path == "/api/demo":
+            self._handle_demo()
             return
 
         t0 = time.perf_counter()
@@ -507,6 +629,10 @@ class _Reviewer0Handler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": f"Malformed JSON payload: {exc}"})
             return
 
+        if not isinstance(payload, dict):
+            self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "JSON payload must be an object."})
+            return
+
         doc_obj = payload.get("document")
         if not isinstance(doc_obj, dict) or not doc_obj.get("name") or not doc_obj.get("content_b64"):
             self._send_json(
@@ -529,10 +655,16 @@ class _Reviewer0Handler(BaseHTTPRequestHandler):
             return
 
         try:
+            doc_bytes = base64.b64decode(doc_obj["content_b64"], validate=True)
+        except (binascii.Error, ValueError) as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": f"Invalid base64 document payload: {exc}"})
+            return
+
+        try:
             with tempfile.TemporaryDirectory(prefix="reviewer0_ui_") as tmpdir:
                 tmp_root = Path(tmpdir)
                 doc_path = tmp_root / doc_name
-                doc_path.write_bytes(base64.b64decode(doc_obj["content_b64"]))
+                doc_path.write_bytes(doc_bytes)
 
                 data_paths: list[Path] = []
                 data_names: list[str] = []
@@ -546,16 +678,26 @@ class _Reviewer0Handler(BaseHTTPRequestHandler):
                             {"ok": False, "error": f"Unsupported data file type: {d_name}."},
                         )
                         return
+                    try:
+                        d_bytes = base64.b64decode(item["content_b64"], validate=True)
+                    except (binascii.Error, ValueError) as exc:
+                        self._send_json(
+                            HTTPStatus.BAD_REQUEST,
+                            {"ok": False, "error": f"Invalid base64 data payload for {d_name}: {exc}"},
+                        )
+                        return
                     d_path = tmp_root / f"data_{idx}_{d_name}"
-                    d_path.write_bytes(base64.b64decode(item["content_b64"]))
+                    d_path.write_bytes(d_bytes)
                     data_paths.append(d_path)
                     data_names.append(d_name)
 
                 document = parse_document(doc_path)
                 document.source_path = doc_name
-                data_sources = load_data_sources(data_paths) if data_paths else []
-                for ds, friendly_name in zip(data_sources, data_names, strict=False):
-                    ds.source_path = friendly_name
+                data_sources = []
+                for d_path, friendly_name in zip(data_paths, data_names, strict=True):
+                    for ds in load_data_sources([d_path]):
+                        ds.source_path = friendly_name
+                        data_sources.append(ds)
 
                 report = run_audit(
                     document,

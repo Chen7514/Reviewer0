@@ -242,8 +242,14 @@ class AuditReport:
 
     @property
     def readiness_score(self) -> int:
-        penalty = self.critical_count * 18 + self.warning_count * 6 + self.info_count * 1
-        return max(0, min(100, 100 - penalty))
+        from collections import Counter
+
+        crit_penalty = self.critical_count * 18
+        warn_by_rule = Counter(f.rule_id for f in self.findings if f.severity == Severity.WARNING)
+        info_by_rule = Counter(f.rule_id for f in self.findings if f.severity == Severity.INFO)
+        warn_penalty = sum(min(cnt, 3) * 6 for cnt in warn_by_rule.values())
+        info_penalty = sum(min(cnt, 3) * 1 for cnt in info_by_rule.values())
+        return max(0, min(100, 100 - (crit_penalty + warn_penalty + info_penalty)))
 
     @property
     def verdict(self) -> str:

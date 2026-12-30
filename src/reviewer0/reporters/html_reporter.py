@@ -9,6 +9,7 @@ from typing import Any
 from reviewer0 import __version__
 from reviewer0.models import AuditReport, Finding
 from reviewer0.reporters.markdown_reporter import render_markdown
+from reviewer0.rules_catalog import RULES_BY_ID
 
 ENGINE_LABELS: dict[str, str] = {
     "math": "Math & Stats",
@@ -16,6 +17,16 @@ ENGINE_LABELS: dict[str, str] = {
     "citations": "Citations & Refs",
     "hygiene": "Format & Hygiene",
 }
+
+
+def _display_path(raw_path: str) -> str:
+    """Normalize relative Windows backslashes to forward slashes for clean cross-platform display."""
+    if not raw_path:
+        return raw_path
+    is_abs_win = len(raw_path) >= 2 and raw_path[1] == ":"
+    if not is_abs_win and not raw_path.startswith("/"):
+        return raw_path.replace("\\", "/")
+    return raw_path
 
 
 def _esc(val: Any) -> str:
@@ -48,7 +59,7 @@ def _render_evidence_block(finding: Finding) -> str:
     quoted = ev.get("quoted_text")
     if quoted:
         parts.append(
-            f'<div class="ev-quote"><span class="ev-label">Context</span>'
+            f'<div class="ev-quote"><span class="ev-label" data-i18n="context">Context</span>'
             f'<code>{_esc(quoted)}</code></div>'
         )
 
@@ -66,10 +77,12 @@ def _render_evidence_block(finding: Finding) -> str:
     if obs is not None and exp is not None:
         parts.append(
             '<div class="ev-diff">'
-            f'<div class="diff-box diff-obs"><span class="diff-tag">Observed in Draft</span>'
+            '<div class="diff-box diff-obs">'
+            '<span class="diff-tag" data-i18n="observed">Observed in Draft</span>'
             f'<span class="diff-val">{_esc(obs)}</span></div>'
             '<div class="diff-arrow" aria-hidden="true">&harr;</div>'
-            f'<div class="diff-box diff-exp"><span class="diff-tag">Expected / Source</span>'
+            '<div class="diff-box diff-exp">'
+            '<span class="diff-tag" data-i18n="expected">Expected / Source</span>'
             f'<span class="diff-val">{_esc(exp)}</span></div>'
             "</div>"
         )
@@ -106,14 +119,17 @@ def _render_evidence_block(finding: Finding) -> str:
 def _render_finding_card(idx: int, f: Finding) -> str:
     sev_low = str(f.severity).lower()
     engine_label = ENGINE_LABELS.get(f.engine, f.engine)
-    search_blob = f"{f.rule_id} {f.engine} {f.severity} {f.title} {f.message} {f.location.format_short()}".lower()
+    rule_meta = RULES_BY_ID.get(f.rule_id, {})
+    rule_name_zh = str(rule_meta.get("name_zh") or "")
+    search_blob = f"{f.rule_id} {f.engine} {f.severity} {f.title} {rule_name_zh} {f.message} {f.location.format_short()}".lower()
     ev_html = _render_evidence_block(f)
     fix_html = (
-        f'<div class="fix-box"><span class="fix-label">Suggested Fix</span>'
+        '<div class="fix-box"><span class="fix-label" data-i18n="suggestedFix">Suggested Fix</span>'
         f'<span>{_esc(f.suggestion)}</span></div>'
         if f.suggestion
         else ""
     )
+    zh_tag = f' <span class="rule-zh-tag" style="display:none">{_esc(rule_name_zh)}</span>' if rule_name_zh else ""
 
     return (
         f'<article class="finding-card sev-{_esc(sev_low)}" '
@@ -123,11 +139,11 @@ def _render_finding_card(idx: int, f: Finding) -> str:
         '<div class="card-badges">'
         f'<span class="badge badge-{_esc(sev_low)}">{_esc(f.severity)}</span>'
         f'<span class="badge badge-rule">{_esc(f.rule_id)}</span>'
-        f'<span class="badge badge-engine">{_esc(engine_label)}</span>'
+        f'<span class="badge badge-engine" data-engine-label="{_esc(f.engine)}">{_esc(engine_label)}</span>'
         "</div>"
         f'<span class="card-loc">{_esc(f.location.format_short())}</span>'
         "</div>"
-        f'<h3 class="card-title"><span class="card-idx">#{idx}</span> {_esc(f.title)}</h3>'
+        f'<h3 class="card-title"><span class="card-idx">#{idx}</span> {_esc(f.title)}{zh_tag}</h3>'
         f'<p class="card-msg">{_esc(f.message)}</p>'
         f"{ev_html}"
         f"{fix_html}"
@@ -156,19 +172,25 @@ def render_html(report: AuditReport) -> str:
         )
     )
 
-    engine_buttons = ['<button class="chip active" data-filter-engine="all">All Engines '
-                      f'<span class="chip-cnt">{len(report.findings)}</span></button>']
+    engine_buttons = [
+        '<button class="chip active" data-filter-engine="all">'
+        '<span data-i18n="allEngines">All Engines</span> '
+        f'<span class="chip-cnt">{len(report.findings)}</span></button>'
+    ]
     for eng_key, eng_label in ENGINE_LABELS.items():
         cnt = int(findings_by_engine.get(eng_key, sum(1 for f in report.findings if f.engine == eng_key)))
         engine_buttons.append(
-            f'<button class="chip" data-filter-engine="{_esc(eng_key)}">{_esc(eng_label)} '
+            f'<button class="chip" data-filter-engine="{_esc(eng_key)}">'
+            f'<span data-engine-label="{_esc(eng_key)}">{_esc(eng_label)}</span> '
             f'<span class="chip-cnt">{cnt}</span></button>'
         )
 
-    data_sources_str = ", ".join(report.data_paths) if report.data_paths else "None attached"
+    display_source = _display_path(report.source_path)
+    data_sources_str = ", ".join(_display_path(p) for p in report.data_paths) if report.data_paths else "None attached"
+    initial_lang = "zh" if report.language_hint == "zh" else "en"
 
     return f"""<!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="{initial_lang}" data-theme="light" data-lang="{initial_lang}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -190,6 +212,7 @@ def render_html(report: AuditReport) -> str:
   --ok: #059669;
   --ok-bg: #ecfdf5;
   --accent: #2563eb;
+  --accent-btn: #2563eb;
   --shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 4px 14px rgba(15, 23, 42, 0.04);
   --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -210,6 +233,7 @@ def render_html(report: AuditReport) -> str:
   --ok: #34d399;
   --ok-bg: rgba(16, 185, 129, 0.14);
   --accent: #60a5fa;
+  --accent-btn: #2563eb;
   --shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
 }}
 * {{ box-sizing: border-box; }}
@@ -267,7 +291,7 @@ body {{
 .btn:hover {{ border-color: var(--accent); }}
 .btn:active {{ transform: scale(0.98); }}
 .btn-primary {{
-  background: var(--accent);
+  background: var(--accent-btn);
   color: #fff;
   border-color: transparent;
 }}
@@ -332,11 +356,27 @@ body {{
 }}
 .stat-card {{
   background: var(--surface-alt);
+  border: 1px solid transparent;
   border-radius: 10px;
   padding: 10px 12px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.08s ease;
 }}
+.stat-card:hover {{ border-color: var(--accent); transform: translateY(-1px); }}
 .stat-card .st-val {{ font-size: 20px; font-weight: 800; line-height: 1.1; }}
 .stat-card .st-lbl {{ font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }}
+.rule-zh-tag {{
+  display: inline-block;
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}}
+@media print {{
+  body {{ background: #fff !important; color: #000 !important; }}
+  .top-actions, .controls {{ display: none !important; }}
+  .hero, .finding-card {{ box-shadow: none !important; break-inside: avoid; page-break-inside: avoid; }}
+}}
 .st-crit .st-val {{ color: var(--crit); }}
 .st-warn .st-val {{ color: var(--warn); }}
 .st-info .st-val {{ color: var(--info); }}
@@ -374,9 +414,9 @@ body {{
   cursor: pointer;
 }}
 .chip.active {{
-  background: var(--accent);
+  background: var(--accent-btn);
   color: #fff;
-  border-color: var(--accent);
+  border-color: var(--accent-btn);
 }}
 .chip-cnt {{
   opacity: 0.8;
@@ -548,11 +588,13 @@ footer {{
   <header class="topbar">
     <div class="brand">
       <h1>Reviewer0</h1>
-      <span class="brand-sub">Let Reviewer 0 roast your draft before Reviewer 2 does.</span>
+      <span class="brand-sub" data-i18n="tagline">Let Reviewer 0 roast your draft before Reviewer 2 does.</span>
     </div>
     <div class="top-actions">
-      <button class="btn btn-primary" id="copyMdBtn">Copy Markdown Checklist</button>
-      <button class="btn" id="themeBtn">Toggle Dark Mode</button>
+      <button class="btn btn-primary" id="copyMdBtn" data-i18n="copyMd">Copy Markdown Checklist</button>
+      <button class="btn" id="printBtn" data-i18n="printBtn">Print / PDF</button>
+      <button class="btn" id="langBtn">中文</button>
+      <button class="btn" id="themeBtn" data-i18n="themeBtn">Toggle Dark Mode</button>
     </div>
   </header>
 
@@ -569,9 +611,9 @@ footer {{
       </div>
     </div>
     <div>
-      <span class="verdict-badge {_verdict_class(report)}">{_esc(report.verdict)}</span>
+      <span class="verdict-badge {_verdict_class(report)}" id="verdictBadge" data-verdict="{_esc(report.verdict)}">{_esc(report.verdict)}</span>
       <div class="doc-meta">
-        <b>Document:</b> {_esc(report.source_path)}<br />
+        <b>Document:</b> {_esc(display_source)}<br />
         <b>Data Sources:</b> {_esc(data_sources_str)}<br />
         <b>Profile:</b> {_esc(report.profile_resolved)} (requested: {_esc(report.profile_requested)}) &middot;
         <b>Language:</b> {_esc(report.language_hint)} &middot;
@@ -581,10 +623,10 @@ footer {{
         {report.summary.get('references', 0)} refs
       </div>
       <div class="stats-grid">
-        <div class="stat-card st-crit"><div class="st-val">{report.critical_count}</div><div class="st-lbl">Critical</div></div>
-        <div class="stat-card st-warn"><div class="st-val">{report.warning_count}</div><div class="st-lbl">Warning</div></div>
-        <div class="stat-card st-info"><div class="st-val">{report.info_count}</div><div class="st-lbl">Info</div></div>
-        <div class="stat-card"><div class="st-val">{len(report.findings)}</div><div class="st-lbl">Total Findings</div></div>
+        <div class="stat-card st-crit" data-stat-sev="CRITICAL" title="Filter Critical"><div class="st-val">{report.critical_count}</div><div class="st-lbl" data-i18n="sevCritical">Critical</div></div>
+        <div class="stat-card st-warn" data-stat-sev="WARNING" title="Filter Warning"><div class="st-val">{report.warning_count}</div><div class="st-lbl" data-i18n="sevWarning">Warning</div></div>
+        <div class="stat-card st-info" data-stat-sev="INFO" title="Filter Info"><div class="st-val">{report.info_count}</div><div class="st-lbl" data-i18n="sevInfo">Info</div></div>
+        <div class="stat-card" data-stat-sev="ALL" title="Show All"><div class="st-val">{len(report.findings)}</div><div class="st-lbl" data-i18n="totalFindings">Total Findings</div></div>
       </div>
     </div>
   </section>
@@ -668,6 +710,120 @@ footer {{
     root.setAttribute('data-theme', next);
   }});
 
+  document.getElementById('printBtn').addEventListener('click', function() {{
+    window.print();
+  }});
+
+  document.querySelectorAll('.stat-card[data-stat-sev]').forEach(function(card) {{
+    card.addEventListener('click', function() {{
+      var sev = card.getAttribute('data-stat-sev');
+      activeSev = sev;
+      document.querySelectorAll('#sevFilters .chip').forEach(function(b) {{
+        b.classList.toggle('active', b.getAttribute('data-filter-sev') === sev);
+      }});
+      applyFilters();
+      var listEl = document.getElementById('findingList');
+      if (listEl && listEl.scrollIntoView) listEl.scrollIntoView({{ behavior: 'smooth', block: 'start' }});
+    }});
+  }});
+
+  var I18N = {{
+    en: {{
+      tagline: 'Let Reviewer 0 roast your draft before Reviewer 2 does.',
+      copyMd: 'Copy Markdown Checklist',
+      printBtn: 'Print / PDF',
+      themeBtn: 'Toggle Dark Mode',
+      langToggle: '中文',
+      allEngines: 'All Engines',
+      sevCritical: 'Critical',
+      sevWarning: 'Warning',
+      sevInfo: 'Info',
+      totalFindings: 'Total Findings',
+      context: 'Context',
+      observed: 'Observed in Draft',
+      expected: 'Expected / Source',
+      suggestedFix: 'Suggested Fix',
+      searchPlaceholder: 'Search rule ID, table, keyword...',
+      engines: {{ math: 'Math & Stats', reconcile: '3-Way Reconcile', citations: 'Citations & Refs', hygiene: 'Format & Hygiene' }},
+      verdicts: {{
+        'REJECTED BY REVIEWER 0': 'REJECTED BY REVIEWER 0',
+        'MAJOR REVISION': 'MAJOR REVISION',
+        'MINOR REVISION': 'MINOR REVISION',
+        'READY FOR REVIEWER 2': 'READY FOR REVIEWER 2'
+      }}
+    }},
+    zh: {{
+      tagline: '在「审稿人 2 号」挑刺之前，让本地「审稿人 0 号」先把稿子拷打一遍。',
+      copyMd: '复制 Markdown 清单',
+      printBtn: '打印 / 导出 PDF',
+      themeBtn: '切换深浅色',
+      langToggle: 'EN',
+      allEngines: '全部引擎',
+      sevCritical: '致命',
+      sevWarning: '警告',
+      sevInfo: '提示',
+      totalFindings: '问题总数',
+      context: '原文上下文',
+      observed: '文稿当前值',
+      expected: '期望值 / 源数据',
+      suggestedFix: '修改建议',
+      searchPlaceholder: '搜索规则编号、表格、关键词...',
+      engines: {{ math: '表内算术', reconcile: '三方对账', citations: '图表与引文', hygiene: '排版与卫生' }},
+      verdicts: {{
+        'REJECTED BY REVIEWER 0': '审稿人 0 号拒稿',
+        'MAJOR REVISION': '大修 (MAJOR REVISION)',
+        'MINOR REVISION': '小修 (MINOR REVISION)',
+        'READY FOR REVIEWER 2': '可交审稿人 2 号'
+      }}
+    }}
+  }};
+
+  function applyLang(lang) {{
+    var t = I18N[lang] || I18N.en;
+    document.documentElement.setAttribute('data-lang', lang);
+    document.getElementById('langBtn').textContent = t.langToggle;
+    document.querySelectorAll('[data-i18n]').forEach(function(el) {{
+      var k = el.getAttribute('data-i18n');
+      if (t[k]) el.textContent = t[k];
+    }});
+    document.querySelectorAll('[data-engine-label]').forEach(function(el) {{
+      var k = el.getAttribute('data-engine-label');
+      if (t.engines[k]) el.textContent = t.engines[k];
+    }});
+    var vb = document.getElementById('verdictBadge');
+    if (vb) {{
+      var vKey = vb.getAttribute('data-verdict');
+      if (t.verdicts[vKey]) vb.textContent = t.verdicts[vKey];
+    }}
+    searchEl.placeholder = t.searchPlaceholder;
+    document.querySelectorAll('.rule-zh-tag').forEach(function(el) {{
+      el.style.display = (lang === 'zh') ? 'inline-block' : 'none';
+    }});
+  }}
+
+  document.getElementById('langBtn').addEventListener('click', function() {{
+    var cur = document.documentElement.getAttribute('data-lang') === 'zh' ? 'zh' : 'en';
+    applyLang(cur === 'zh' ? 'en' : 'zh');
+  }});
+
+  if (document.documentElement.getAttribute('data-lang') === 'zh') {{
+    applyLang('zh');
+  }}
+
+  function fallbackCopy(md) {{
+    var ta = document.createElement('textarea');
+    ta.value = md;
+    document.body.appendChild(ta);
+    ta.select();
+    try {{
+      document.execCommand('copy');
+      copyBtn.textContent = 'Copied Checklist!';
+      setTimeout(function() {{ copyBtn.textContent = 'Copy Markdown Checklist'; }}, 1800);
+    }} finally {{
+      document.body.removeChild(ta);
+    }}
+  }}
+
   var copyBtn = document.getElementById('copyMdBtn');
   copyBtn.addEventListener('click', function() {{
     var md = JSON.parse(document.getElementById('mdChecklistPayload').textContent);
@@ -675,16 +831,11 @@ footer {{
       navigator.clipboard.writeText(md).then(function() {{
         copyBtn.textContent = 'Copied Checklist!';
         setTimeout(function() {{ copyBtn.textContent = 'Copy Markdown Checklist'; }}, 1800);
+      }}).catch(function() {{
+        fallbackCopy(md);
       }});
     }} else {{
-      var ta = document.createElement('textarea');
-      ta.value = md;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-      copyBtn.textContent = 'Copied Checklist!';
-      setTimeout(function() {{ copyBtn.textContent = 'Copy Markdown Checklist'; }}, 1800);
+      fallbackCopy(md);
     }}
   }});
 }})();

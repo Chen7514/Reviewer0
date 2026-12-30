@@ -119,13 +119,15 @@ def run_audit(
         "findings_by_engine": engine_counts,
     }
 
+    resolved_lang = document.language_hint if lang == "auto" else lang
+
     return AuditReport(
         schema_version="1.0",
         source_path=document.source_path,
         data_paths=[ds.source_path for ds in ctx.data_sources],
         profile_requested=profile,
         profile_resolved=resolved_profile,
-        language_hint=document.language_hint,
+        language_hint=resolved_lang,
         findings=findings,
         summary=summary,
     )

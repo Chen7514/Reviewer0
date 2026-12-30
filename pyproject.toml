@@ -1,12 +1,12 @@
 [build-system]
-requires = ["setuptools>=68.0", "wheel"]
+requires = ["setuptools>=77.0.3", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "reviewer0"
 version = "0.1.0"
 description = "Zero-API-key, local-first deterministic manuscript & report auditor. Let Reviewer 0 roast your draft before Reviewer 2 does."
-readme = "PROJECT_BLUEPRINT.md"
+readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
@@ -27,6 +27,11 @@ dependencies = [
     "python-docx>=1.1.0",
     "openpyxl>=3.1.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/Chen7514/Reviewer0"
+Repository = "https://github.com/Chen7514/Reviewer0"
+Issues = "https://github.com/Chen7514/Reviewer0/issues"
 
 [project.optional-dependencies]
 dev = [

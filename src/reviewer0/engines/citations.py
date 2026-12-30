@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import json
 import os
 import re
 import sqlite3
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -44,18 +46,27 @@ NUMERIC_CITE_RE = re.compile(
     r"(?<![A-Za-z0-9_)\]])\[\s*(\d{1,3}(?:\s*[-–—]\s*\d{1,3})?(?:\s*[,，;；]\s*\d{1,3}(?:\s*[-–—]\s*\d{1,3})?)*)\s*\]"
 )
 
-# Author-Year parenthetical & narrative citations (EN + ZH)
+# Author-Year parenthetical & narrative citations (EN + ZH, supports ASCII () and full-width （）)
 EN_PAREN_CITE_RE = re.compile(
-    r"\(([^()\n]{3,140}?(?:19\d{2}|20[0-3]\d)[a-z]?[^()\n]{0,40})\)"
+    r"[(\uff08]([^()\uff08\uff09\n]{3,140}?(?:19\d{2}|20[0-3]\d)[a-z]?[^()\uff08\uff09\n]{0,40})[)\uff09]"
 )
 EN_AUTHOR_YEAR_ITEM_RE = re.compile(
-    r"(?:^|[;；]\s*)(?:(?:see|e\.g\.|cf\.)\s+)?([A-Z][A-Za-z'\-]+)(?:\s+(?:et\s+al\.?|(?:&|and)\s+[A-Z][A-Za-z'\-]+))?,?\s*(19\d{2}|20[0-3]\d)[a-z]?"
+    r"(?:^|[;；]\s*)(?:(?:see(?:\s+also)?|also\s+see|e\.g\.|cf\.)\s+|(?:另见|参见|详见|见|如|例如|参考|引自)\s*)?"
+    r"([A-Z][A-Za-z'\-]+)"
+    r"(?:\s*(?:et\s+al\.?|等|(?:[、,]\s*[A-Z][A-Za-z'\-]+\s*)*(?:&|and|与|和)\s*[A-Z][A-Za-z'\-]+))?"
+    r"[,，]?\s*(19\d{2}|20[0-3]\d)[a-z]?"
 )
 EN_NARRATIVE_CITE_RE = re.compile(
-    r"\b([A-Z][A-Za-z'\-]{2,})(?:\s+(?:et\s+al\.?|(?:&|and)\s+[A-Z][A-Za-z'\-]+))?\s*\(\s*(19\d{2}|20[0-3]\d)[a-z]?\s*\)"
+    r"\b([A-Z][A-Za-z'\-]{2,})"
+    r"(?:\s*(?:et\s+al\.?|等|(?:[、,]\s*[A-Z][A-Za-z'\-]+\s*)*(?:&|and|与|和)\s*[A-Z][A-Za-z'\-]+))?"
+    r"\s*[(\uff08]\s*(19\d{2}|20[0-3]\d)[a-z]?\s*[)\uff09]"
 )
 ZH_PAREN_CITE_RE = re.compile(
-    r"[（(]\s*([\u4e00-\u9fff]{2,4}?)(?:等|[和与、][\u4e00-\u9fff]{2,4})?\s*[,，]\s*(19\d{2}|20[0-3]\d)[a-z]?\s*[)）]"
+    r"[（(]\s*([^（）()\n]{3,120}?(?:19\d{2}|20[0-3]\d)[a-z]?[^（）()\n]{0,30})\s*[)）]"
+)
+ZH_PAREN_ITEM_RE = re.compile(
+    r"(?:^|[;；]\s*)(?:(?:另见|参见|详见|见|如|例如|参考|引自)\s*)?"
+    r"([\u4e00-\u9fff]{2,4}?)(?:等|[和与、][\u4e00-\u9fff]{2,4})?\s*[,，]\s*(19\d{2}|20[0-3]\d)[a-z]?"
 )
 ZH_NARRATIVE_CITE_RE = re.compile(
     r"([\u4e00-\u9fff]{2,6}?)(?:等|[和与][\u4e00-\u9fff]{2,4})?\s*[（(]\s*(19\d{2}|20[0-3]\d)[a-z]?\s*[)）]"
@@ -143,34 +154,61 @@ def _expand_numeric_list(spec: str) -> list[str]:
     return keys
 
 
+def _snippet_around(text: str, start: int, end: int, max_len: int = 160) -> str:
+    """Return a snippet centered around [start, end] with ellipses on truncated edges."""
+    if len(text) <= max_len:
+        return text
+    center = (start + end) // 2
+    half = max_len // 2
+    s = max(0, center - half)
+    e = min(len(text), s + max_len)
+    if e == len(text):
+        s = max(0, e - max_len)
+    prefix = "..." if s > 0 else ""
+    suffix = "..." if e < len(text) else ""
+    return f"{prefix}{text[s:e].strip()}{suffix}"
+
+
 class _CitationCache:
-    """Lightweight SQLite cache for online DOI/arXiv/OpenAlex verification."""
+    """Thread-safe, failure-resilient SQLite cache for online DOI/arXiv/OpenAlex verification."""
 
     def __init__(self, cache_path: Path | None = None) -> None:
-        if cache_path is None:
-            base = os.environ.get("REVIEWER0_CACHE_DIR")
-            cache_dir = Path(base) if base else (Path.home() / ".cache" / "reviewer0")
-            cache_dir.mkdir(parents=True, exist_ok=True)
-            cache_path = cache_dir / "citations.sqlite"
-        else:
-            cache_path.parent.mkdir(parents=True, exist_ok=True)
-        self.path = cache_path
-        self._init_db()
+        self._lock = threading.Lock()
+        self._disabled = False
+        try:
+            if cache_path is None:
+                base = os.environ.get("REVIEWER0_CACHE_DIR")
+                cache_dir = Path(base) if base else (Path.home() / ".cache" / "reviewer0")
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                cache_path = cache_dir / "citations.sqlite"
+            else:
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+            self.path = cache_path
+            self._init_db()
+        except (sqlite3.Error, OSError):
+            self.path = cache_path or Path("citations.sqlite")
+            self._disabled = True
 
     def _init_db(self) -> None:
-        with sqlite3.connect(self.path) as conn:
+        with self._lock, contextlib.closing(sqlite3.connect(self.path, timeout=15.0)) as conn:
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS citation_cache ("
                 "cache_key TEXT PRIMARY KEY, "
                 "payload TEXT NOT NULL, "
                 "updated_at TEXT NOT NULL)"
             )
+            conn.commit()
 
     def get(self, key: str) -> dict[str, Any] | None:
-        with sqlite3.connect(self.path) as conn:
-            row = conn.execute(
-                "SELECT payload FROM citation_cache WHERE cache_key = ?", (key,)
-            ).fetchone()
+        if self._disabled:
+            return None
+        try:
+            with self._lock, contextlib.closing(sqlite3.connect(self.path, timeout=15.0)) as conn:
+                row = conn.execute(
+                    "SELECT payload FROM citation_cache WHERE cache_key = ?", (key,)
+                ).fetchone()
+        except (sqlite3.Error, OSError):
+            return None
         if not row:
             return None
         try:
@@ -180,12 +218,18 @@ class _CitationCache:
             return None
 
     def set(self, key: str, payload: dict[str, Any]) -> None:
+        if self._disabled:
+            return
         now = datetime.datetime.now(datetime.UTC).isoformat()
-        with sqlite3.connect(self.path) as conn:
-            conn.execute(
-                "INSERT OR REPLACE INTO citation_cache (cache_key, payload, updated_at) VALUES (?, ?, ?)",
-                (key, json.dumps(payload, ensure_ascii=False), now),
-            )
+        try:
+            with self._lock, contextlib.closing(sqlite3.connect(self.path, timeout=15.0)) as conn:
+                conn.execute(
+                    "INSERT OR REPLACE INTO citation_cache (cache_key, payload, updated_at) VALUES (?, ?, ?)",
+                    (key, json.dumps(payload, ensure_ascii=False), now),
+                )
+                conn.commit()
+        except (sqlite3.Error, OSError):
+            return
 
 
 class CitationsEngine:
@@ -287,7 +331,7 @@ class CitationsEngine:
                                 evidence={
                                     "referenced_id": f"Table {tid}",
                                     "declared_tables": sorted(declared_table_set),
-                                    "quoted_text": p.text[:160],
+                                    "quoted_text": _snippet_around(p.text, m.start(), m.end(), 160),
                                 },
                                 suggestion=f"Add Table {tid} caption or fix the cross-reference in P{p.index + 1}.",
                             )
@@ -318,7 +362,7 @@ class CitationsEngine:
                                 evidence={
                                     "referenced_id": f"Figure {fid}",
                                     "declared_figures": sorted(declared_fig_set),
-                                    "quoted_text": p.text[:160],
+                                    "quoted_text": _snippet_around(p.text, m.start(), m.end(), 160),
                                 },
                                 suggestion=f"Add Figure {fid} caption or fix the cross-reference in P{p.index + 1}.",
                             )
@@ -428,9 +472,11 @@ class CitationsEngine:
                     cited_author_year.setdefault((surname, year), (p.index, f"{m.group(1)} ({item_y})"))
 
             for m in ZH_PAREN_CITE_RE.finditer(clean):
-                author = m.group(1)
-                year = int(m.group(2))
-                cited_author_year.setdefault((author, year), (p.index, f"{author} ({year})"))
+                inner = m.group(1)
+                for item in ZH_PAREN_ITEM_RE.finditer(inner):
+                    author = item.group(1)
+                    year = int(item.group(2))
+                    cited_author_year.setdefault((author, year), (p.index, f"{author} ({year})"))
 
             for m in ZH_NARRATIVE_CITE_RE.finditer(clean):
                 author = self._clean_zh_narrative_author(m.group(1))
@@ -542,15 +588,32 @@ class CitationsEngine:
         refs: list[ReferenceIR],
     ) -> ReferenceIR | None:
         is_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in author_key)
-        for ref in refs:
-            if ref.year != year:
-                continue
-            head = ref.raw_text[:120].lower()
-            if author_key in head:
-                return ref
-            if is_cjk:
+        same_year_refs = [ref for ref in refs if ref.year == year]
+        if not same_year_refs:
+            return None
+
+        # Pass 1: Prioritize first-author match so e.g. Kelly & Xiu (2023) doesn't bind to Jiang, Kelly & Xiu (2023)
+        if is_cjk:
+            for ref in same_year_refs:
                 m_fa = ZH_FIRST_AUTHOR_RE.match(ref.raw_text)
-                if m_fa and author_key.endswith(m_fa.group(1)):
+                if m_fa and (m_fa.group(1) == author_key or author_key.endswith(m_fa.group(1))):
+                    return ref
+        else:
+            fa_pat = re.compile(rf"^{re.escape(author_key)}(?:[^a-z]|$)")
+            for ref in same_year_refs:
+                body_low = re.sub(r"^\s*(?:\[\d+\]|\d+\.)\s*", "", ref.raw_text).lower()
+                if fa_pat.match(body_low):
+                    return ref
+
+        # Pass 2: Fallback co-author match in leading author/metadata window
+        if is_cjk:
+            for ref in same_year_refs:
+                if author_key in ref.raw_text[:120]:
+                    return ref
+        else:
+            co_pat = re.compile(rf"(?<![a-z]){re.escape(author_key)}(?![a-z])")
+            for ref in same_year_refs:
+                if co_pat.search(ref.raw_text[:120].lower()):
                     return ref
         return None
 

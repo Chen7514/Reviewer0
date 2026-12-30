@@ -21,4 +21,4 @@ Read `PROJECT_BLUEPRINT.md` first. It is the canonical source of truth for archi
 - [x] Phase 2: Engine 2 (`RECON-001..007`) + Engine 3 (`CITE-001..006`) + 45/45 tests passing.
 - [x] Phase 3: Interactive HTML report + Local Web UI + 60-doc planted-fault benchmark (Precision 100%, Recall 100%, Clean FPR 0%, 50/50 tests passing).
 - [x] Phase 4: Native stdio MCP server (`r0 mcp`, 4 read-only tools, 25-rule catalog) + `r0 demo` + `examples/` + GitHub Actions CI matrix + 54/54 tests passing.
-- [ ] Phase 5: Bilingual README + PyPI/GitHub/Glama release + community launch.
+- [x] Phase 5: Bilingual `README.md` / `README.zh-CN.md` + `assets/` real screenshots + `pyproject.toml` readme update (ready for GitHub/PyPI/Glama push & launch).

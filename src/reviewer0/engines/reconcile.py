@@ -67,8 +67,12 @@ SAMPLE_SIZE_PATTERNS: list[re.Pattern[str]] = [
         re.IGNORECASE,
     ),
     re.compile(
-        r"(?:样本量(?:为|共有|共)?|共(?:包含|纳入|有)?)\s*(?P<num>\d{1,3}(?:,\d{3})+|\d{2,7})\s*"
+        r"样本量(?:为|共有|共)?\s*(?P<num>\d{1,3}(?:,\d{3})+|\d{2,7})\s*"
         r"(?P<tail>个?交易日|个?观测值?|个?样本|条记录|家公司|家企业|只股票|名受试者|名患者|例)?",
+    ),
+    re.compile(
+        r"共(?:包含|纳入|有)?\s*(?P<num>\d{1,3}(?:,\d{3})+|\d{2,7})\s*"
+        r"(?P<tail>个?交易日|个?观测值?|个?样本|条记录|家公司|家企业|只股票|名受试者|名患者|例)",
     ),
 ]
 SCOPE_TRAIN_RE = re.compile(r"(?:train(?:ing)?|in-?sample|训练集|样本内)", re.IGNORECASE)

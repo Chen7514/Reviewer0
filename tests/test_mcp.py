@@ -50,6 +50,7 @@ def test_mcp_initialize_list_tools_and_list_rules() -> None:
     payload = json.loads(rules_resp["result"]["content"][0]["text"])
     assert rules_resp["result"]["isError"] is False
     assert payload["total_rules"] == 25
+    assert all(r.get("name_zh") and r.get("summary_zh") for r in payload["rules"])
 
 
 def test_mcp_tool_calls_audit_reconcile_citations_and_errors(tmp_path: Path) -> None:
@@ -128,6 +129,13 @@ def test_mcp_tool_calls_audit_reconcile_citations_and_errors(tmp_path: Path) -> 
     unknown_resp = handle_jsonrpc_message({"jsonrpc": "2.0", "id": 14, "method": "nonexistent/method"})
     assert unknown_resp is not None
     assert unknown_resp["error"]["code"] == -32601
+
+    # Unknown tool returns JSON-RPC -32602
+    unknown_tool = handle_jsonrpc_message(
+        {"jsonrpc": "2.0", "id": 15, "method": "tools/call", "params": {"name": "no_such_tool", "arguments": {}}}
+    )
+    assert unknown_tool is not None
+    assert unknown_tool["error"]["code"] == -32602
 
 
 def test_mcp_stdio_subprocess_roundtrip() -> None:

@@ -59,7 +59,7 @@ def _extract_run_meta(r_elem: Any, *, is_hyperlink: bool = False, is_ins: bool =
     texts: list[str] = []
     for child in r_elem:
         tag = child.tag
-        if tag in {qn("w:t"), qn("w:delText"), qn("w:instrText")} and child.text:
+        if tag in {qn("w:t"), qn("w:delText")} and child.text:
             texts.append(child.text)
     has_comment = r_elem.find(qn("w:commentReference")) is not None
     text = "".join(texts)

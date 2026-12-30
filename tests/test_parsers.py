@@ -161,3 +161,70 @@ def test_data_loader_csv_xlsx_json(tmp_path: Path) -> None:
     assert sources[1].sheet_name == "Metrics"
     assert sources[1].numeric_columns["score"].mean == Decimal("2")
     assert sources[2].numeric_columns["v"].median == Decimal("5")
+
+
+def test_caption_and_references_heading_edge_cases() -> None:
+    from reviewer0.parsers import is_references_heading, match_figure_caption, match_table_caption
+
+    assert is_references_heading("8. References") is True
+    assert is_references_heading("7.2 参考文献") is True
+
+    assert match_figure_caption("图 2  评估窗内实际收益与模型预测") == "2"
+    assert match_figure_caption("图 2 将实际收益与 ARIMA 预测画在同一时间轴上，表现稳健。") is None
+    assert match_figure_caption("图 4 展示缩尾特征主表下随机森林的特征重要性") is None
+    assert match_table_caption("Table 1. Out-of-Sample Model Performance") == "1"
+    assert match_table_caption("Table 1 reports out-of-sample RMSE across all models.") is None
+
+
+def test_parse_reference_entry_prefers_paren_year_and_ignores_doi_or_range() -> None:
+    from reviewer0.parsers import parse_reference_entry
+
+    r_doi = parse_reference_entry(
+        0,
+        "Avramov, D., Cheng, S., & Metzker, L. (2023). Machine learning vs. economic restrictions. "
+        "Management Science, 69(5), 2587–2619. https://doi.org/10.1287/mnsc.2022.4449",
+    )
+    assert r_doi.year == 2023
+    assert r_doi.doi == "10.1287/mnsc.2022.4449"
+
+    r_range = parse_reference_entry(
+        1,
+        "Sezer, O. B., Gudelek, M. U., & Ozbayoglu, A. M. (2020). Financial time series forecasting "
+        "with deep learning: A systematic literature review 2005–2019. Applied Soft Computing, 90, 106181.",
+    )
+    assert r_range.year == 2020
+
+    r_bare = parse_reference_entry(
+        2,
+        "Doe, J. Forecasting Models Survey. Journal of Testing, 2024, 10(2), 1–12. DOI: 10.1000/test.2021.99",
+    )
+    assert r_bare.year == 2024
+
+
+def test_docx_ignores_instr_text_field_codes_and_long_captions(tmp_path: Path) -> None:
+    from docx.oxml import OxmlElement
+
+    from reviewer0.parsers import match_table_caption, parse_document
+
+    p_path = tmp_path / "fields.docx"
+    doc = Document()
+    para = doc.add_paragraph("See ")
+    r_instr = OxmlElement("w:r")
+    instr = OxmlElement("w:instrText")
+    instr.text = ' REF _Ref123456 \\h ADDIN ZOTERO_ITEM CSL_CITATION {"id":999} '
+    r_instr.append(instr)
+    para._p.append(r_instr)
+    para.add_run("Table 1.")
+    doc.save(str(p_path))
+
+    ir = parse_document(p_path)
+    assert ir.paragraphs[0].text == "See Table 1."
+    assert "ZOTERO_ITEM" not in ir.paragraphs[0].text
+    assert "_Ref123456" not in ir.paragraphs[0].text
+
+    long_cap = (
+        "Table 1. Out-of-Sample Return Forecasting Performance Across Machine Learning "
+        "and Linear Models in the S&P 500 and CSI 300 Markets (2020-2026)"
+    )
+    assert len(long_cap) > 120
+    assert match_table_caption(long_cap) == "1"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import sys
 from pathlib import Path
 
@@ -40,7 +41,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--lang",
         choices=["auto", "en", "zh"],
         default="auto",
-        help="Language hint override (default: auto).",
+        help="Override detected document language metadata (default: auto; messages remain English in v0.1.0).",
     )
     audit_p.add_argument(
         "--verify-citations",
@@ -71,6 +72,14 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     demo_p.add_argument("--no-color", action="store_true", help="Disable ANSI colors in terminal output.")
 
+    rules_p = sub.add_parser("rules", help="List all 25 deterministic Reviewer0 audit rules.")
+    rules_p.add_argument(
+        "--engine",
+        choices=["math", "reconcile", "citations", "hygiene"],
+        help="Filter rules by engine.",
+    )
+    rules_p.add_argument("--json", dest="as_json", action="store_true", help="Output rules catalog as JSON.")
+
     return parser
 
 
@@ -92,22 +101,31 @@ def _cmd_audit(args: argparse.Namespace) -> int:
         print(f"Unexpected error: {exc}", file=sys.stderr)
         return 3
 
-    if args.json_out == "-":
-        print(render_json(report))
-    else:
-        use_color = sys.stdout.isatty() and not args.no_color
-        print(render_terminal(report, color=use_color))
-        if args.json_out:
-            Path(args.json_out).write_text(render_json(report), encoding="utf-8")
+    try:
+        if args.json_out == "-":
+            print(render_json(report))
+        else:
+            use_color = sys.stdout.isatty() and not args.no_color
+            print(render_terminal(report, color=use_color))
+            if args.json_out:
+                json_path = Path(args.json_out)
+                json_path.parent.mkdir(parents=True, exist_ok=True)
+                json_path.write_text(render_json(report), encoding="utf-8")
 
-    if args.html_out:
-        out_path = Path(args.html_out)
-        out_path.write_text(render_html(report), encoding="utf-8")
-        if args.json_out != "-":
-            print(f"\nHTML report written to: {out_path.resolve()}")
+        if args.html_out:
+            out_path = Path(args.html_out)
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(render_html(report), encoding="utf-8")
+            if args.json_out != "-":
+                print(f"\nHTML report written to: {out_path.resolve()}")
 
-    if args.md_out:
-        Path(args.md_out).write_text(render_markdown(report), encoding="utf-8")
+        if args.md_out:
+            md_path = Path(args.md_out)
+            md_path.parent.mkdir(parents=True, exist_ok=True)
+            md_path.write_text(render_markdown(report), encoding="utf-8")
+    except OSError as exc:
+        print(f"Error writing output: {exc}", file=sys.stderr)
+        return 3
 
     if report.critical_count > 0:
         return 2
@@ -147,7 +165,34 @@ def _cmd_demo(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_rules(args: argparse.Namespace) -> int:
+    import json
+
+    from reviewer0.rules_catalog import RULES_CATALOG
+
+    items = [r for r in RULES_CATALOG if not args.engine or r["engine"] == args.engine]
+    if args.as_json:
+        print(json.dumps({"total_rules": len(items), "rules": items}, ensure_ascii=False, indent=2))
+        return 0
+
+    print(f"Reviewer0 Rules Catalog ({len(items)} rules)")
+    print("-" * 78)
+    for r in items:
+        mode = "" if r["offline"] else " [opt-in online]"
+        print(f"{r['rule_id']:<10} {r['default_severity']:<8} {r['engine']:<10} {r['name']}{mode}")
+    return 0
+
+
+def _configure_utf8_streams() -> None:
+    """Reconfigure console streams to UTF-8 on Windows to avoid cp936/gbk garbling or errors."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            with contextlib.suppress(OSError, ValueError):
+                stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _configure_utf8_streams()
     parser = _build_parser()
     args = parser.parse_args(argv)
     if args.command == "audit":
@@ -158,5 +203,7 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_mcp()
     if args.command == "demo":
         return _cmd_demo(args)
+    if args.command == "rules":
+        return _cmd_rules(args)
     parser.print_help()
     return 3

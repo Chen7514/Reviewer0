@@ -70,7 +70,7 @@ def _rounding_tolerance(nums: list[ParsedNumber]) -> Decimal:
         return Decimal("0.01")
     min_dec = min(n.decimals for n in nums)
     unit_step = Decimal("10") ** (-min_dec)
-    return Decimal("0.5") * unit_step * Decimal(max(1, len(nums))) + Decimal("1e-9")
+    return Decimal("0.5") * unit_step * Decimal(max(1, len(nums)))
 
 
 def _cell_at(row: list[CellIR], col_idx: int) -> CellIR | None:
@@ -211,7 +211,7 @@ class MathCheckEngine:
                     expected_sum = sum((p.value for p in part_nums), Decimal("0"))
                     tol = _rounding_tolerance([*part_nums, parsed_total])
                     diff = parsed_total.value - expected_sum
-                    if abs(diff) > tol:
+                    if abs(diff) > tol + Decimal("1e-9"):
                         findings.append(
                             Finding(
                                 rule_id="MATH-001",
@@ -268,7 +268,7 @@ class MathCheckEngine:
                 expected = sum((p.value for p in parts), Decimal("0"))
                 tol = _rounding_tolerance([*parts, parsed_total])
                 diff = parsed_total.value - expected
-                if abs(diff) > tol:
+                if abs(diff) > tol + Decimal("1e-9"):
                     findings.append(
                         Finding(
                             rule_id="MATH-001",
@@ -334,7 +334,7 @@ class MathCheckEngine:
 
                 tol = _rounding_tolerance(nums)
                 diff = total - target
-                if abs(diff) > tol:
+                if abs(diff) > tol + Decimal("1e-9"):
                     sev = Severity.CRITICAL if abs(diff) > (Decimal("0.02") if target == 1 else Decimal("2")) else Severity.WARNING
                     findings.append(
                         Finding(
@@ -610,7 +610,16 @@ class MathCheckEngine:
                 if pn is None or pn.is_inequality or pn.is_parenthesized:
                     continue
 
-                if re.search(r"^(?:std\.?|sd|st\.?\s*dev|variance|var|rmse|mae|mse|标准差|方差)$", hdr, re.IGNORECASE) and pn.value < 0:
+                is_var_risk = bool(re.match(r"^VaR\b", hdr))
+                if (
+                    not is_var_risk
+                    and re.search(
+                        r"^(?:std\.?|sd|st\.?\s*dev|variance|var|rmse|mae|mse|标准差|方差)$",
+                        hdr,
+                        re.IGNORECASE,
+                    )
+                    and pn.value < 0
+                ):
                     findings.append(
                         Finding(
                             rule_id="MATH-005",

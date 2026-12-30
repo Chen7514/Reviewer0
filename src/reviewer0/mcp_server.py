@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sys
 from typing import Any, TextIO
@@ -18,6 +19,7 @@ from reviewer0.rules_catalog import RULES_CATALOG
 
 SUPPORTED_PROTOCOL_VERSION = "2024-11-05"
 VALID_PROFILES = {"auto", "academic", "business", "general"}
+KNOWN_TOOLS = {"audit_document", "reconcile_table_with_data", "check_citations", "list_rules"}
 
 TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
@@ -313,6 +315,12 @@ def handle_jsonrpc_message(message: dict[str, Any]) -> dict[str, Any] | None:
                 "id": msg_id,
                 "error": {"code": -32602, "message": "tools/call requires string 'name' and object 'arguments'."},
             }
+        if tool_name not in KNOWN_TOOLS:
+            return {
+                "jsonrpc": "2.0",
+                "id": msg_id,
+                "error": {"code": -32602, "message": f"Unknown tool: '{tool_name}'."},
+            }
         try:
             result = _call_tool(tool_name, arguments)
             return {"jsonrpc": "2.0", "id": msg_id, "result": result}
@@ -343,9 +351,11 @@ def serve_stdio(stdin: TextIO | None = None, stdout: TextIO | None = None) -> in
 
     # Ensure UTF-8 streams on Windows when running as real CLI process
     if stdin is None and hasattr(in_stream, "reconfigure"):
-        in_stream.reconfigure(encoding="utf-8")
+        with contextlib.suppress(OSError, ValueError):
+            in_stream.reconfigure(encoding="utf-8")
     if stdout is None and hasattr(out_stream, "reconfigure"):
-        out_stream.reconfigure(encoding="utf-8")
+        with contextlib.suppress(OSError, ValueError):
+            out_stream.reconfigure(encoding="utf-8")
 
     for line in in_stream:
         raw = line.strip()

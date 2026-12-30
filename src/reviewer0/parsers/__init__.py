@@ -20,11 +20,19 @@ TABLE_NOTE_RE = re.compile(
     re.IGNORECASE,
 )
 REF_SECTION_RE = re.compile(
-    r"^(?:\d+(?:\.\d+)*\s*)?(?:References|Bibliography|Works\s+Cited|参考文献|引用文献)\s*$",
+    r"^(?:\d+(?:\.\d+)*\.?\s*)?(?:References|Bibliography|Works\s+Cited|参考文献|引用文献)\s*$",
+    re.IGNORECASE,
+)
+_CAPTION_PROSE_AFTER_ID_RE = re.compile(
+    r"^(?:(?:shows?|reports?|presents?|summarizes?|displays?|illustrates?|compares?|lists?|depicts?|"
+    r"demonstrates?|indicates?|reveals?|plots?|provides?|contains?)\b|"
+    r"(?:将|展示|显示|说明|给出|反映|比较|呈现|描绘|绘制|对比|列示|报告|汇报|表明|揭示))",
     re.IGNORECASE,
 )
 DOI_RE = re.compile(r"\b(10\.\d{4,9}/[-._;()/:A-Za-z0-9]+)", re.IGNORECASE)
 ARXIV_RE = re.compile(r"\barXiv\s*[:：]\s*(\d{4}\.\d{4,5}(?:v\d+)?)", re.IGNORECASE)
+URL_STRIP_RE = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
+PAREN_YEAR_RE = re.compile(r"[(\uff08]\s*(19\d{2}|20[0-3]\d)[a-z]?\s*[)\uff09]")
 YEAR_RE = re.compile(r"\b(19\d{2}|20[0-3]\d)\b")
 NUMERIC_REF_KEY_RE = re.compile(r"^\s*(?:\[(\d+)\]|(\d+)\.)\s+")
 
@@ -44,10 +52,29 @@ def detect_language_hint(texts: list[str]) -> LangHint:
     return "en"
 
 
+def _looks_like_prose_sentence(clean: str, match_end: int) -> bool:
+    tail = clean[match_end:].lstrip()
+    if not tail:
+        return False
+    # True captions often start with separator punctuation (":", ".", "：", "-", "—")
+    if tail[0] in {":", "：", ".", "。", "-", "—", "–"}:
+        if len(clean) > 240:
+            return True
+        stripped_tail = tail[1:].lstrip().rstrip(".。")
+        return ("。" in stripped_tail) or bool(re.search(r"\.\s+[A-Z]", stripped_tail))
+    if len(clean) > 120:
+        return True
+    if _CAPTION_PROSE_AFTER_ID_RE.match(tail):
+        return True
+    # Multi-sentence text with an internal period/Chinese full stop is prose, not a caption
+    stripped_tail = tail.rstrip(".。")
+    return ("。" in stripped_tail) or bool(re.search(r"\.\s+[A-Z]", stripped_tail))
+
+
 def match_table_caption(text: str) -> str | None:
     clean = text.strip().lstrip("#").strip()
     m = TABLE_CAPTION_RE.match(clean)
-    if not m:
+    if not m or _looks_like_prose_sentence(clean, m.end()):
         return None
     return (m.group("id_en") or m.group("id_zh") or "").strip()
 
@@ -55,7 +82,7 @@ def match_table_caption(text: str) -> str | None:
 def match_figure_caption(text: str) -> str | None:
     clean = text.strip().lstrip("#").strip()
     m = FIGURE_CAPTION_RE.match(clean)
-    if not m:
+    if not m or _looks_like_prose_sentence(clean, m.end()):
         return None
     return (m.group("id_en") or m.group("id_zh") or "").strip()
 
@@ -81,8 +108,15 @@ def parse_reference_entry(index: int, raw_text: str, paragraph_index: int | None
     m_arxiv = ARXIV_RE.search(clean)
     arxiv_id = m_arxiv.group(1) if m_arxiv else None
 
-    years = [int(y) for y in YEAR_RE.findall(clean)]
-    year = years[-1] if years else None
+    clean_for_year = URL_STRIP_RE.sub(" ", clean)
+    clean_for_year = DOI_RE.sub(" ", clean_for_year)
+    clean_for_year = ARXIV_RE.sub(" ", clean_for_year)
+    m_paren_year = PAREN_YEAR_RE.search(clean_for_year)
+    if m_paren_year:
+        year: int | None = int(m_paren_year.group(1))
+    else:
+        years = [int(y) for y in YEAR_RE.findall(clean_for_year)]
+        year = years[0] if years else None
 
     zh_count = sum(1 for ch in clean if "\u4e00" <= ch <= "\u9fff")
     lang: str = "zh" if zh_count >= 4 else "en"
