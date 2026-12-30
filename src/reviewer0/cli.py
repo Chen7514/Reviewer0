@@ -10,7 +10,7 @@ from reviewer0 import __version__
 from reviewer0.engines.base import run_audit
 from reviewer0.parsers import parse_document
 from reviewer0.parsers.data_loader import load_data_sources
-from reviewer0.reporters import render_json, render_markdown, render_terminal
+from reviewer0.reporters import render_html, render_json, render_markdown, render_terminal
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -47,6 +47,7 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Opt-in online verification of DOIs/titles via free public academic APIs.",
     )
+    audit_p.add_argument("--out", dest="html_out", help="Write self-contained interactive HTML report to file.")
     audit_p.add_argument("--json", dest="json_out", help="Write JSON report to file (or '-' for stdout).")
     audit_p.add_argument("--md", dest="md_out", help="Write Markdown fix checklist to file.")
     audit_p.add_argument(
@@ -55,6 +56,10 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Exit with code 1 if WARNING findings are present (CRITICAL always exits 2).",
     )
     audit_p.add_argument("--no-color", action="store_true", help="Disable ANSI colors in terminal output.")
+
+    ui_p = sub.add_parser("ui", help="Launch localhost-only drag-and-drop web workbench.")
+    ui_p.add_argument("--port", type=int, default=8765, help="Local port to bind on 127.0.0.1 (default: 8765).")
+    ui_p.add_argument("--no-open", action="store_true", help="Do not automatically open the browser.")
 
     return parser
 
@@ -85,6 +90,12 @@ def _cmd_audit(args: argparse.Namespace) -> int:
         if args.json_out:
             Path(args.json_out).write_text(render_json(report), encoding="utf-8")
 
+    if args.html_out:
+        out_path = Path(args.html_out)
+        out_path.write_text(render_html(report), encoding="utf-8")
+        if args.json_out != "-":
+            print(f"\nHTML report written to: {out_path.resolve()}")
+
     if args.md_out:
         Path(args.md_out).write_text(render_markdown(report), encoding="utf-8")
 
@@ -95,10 +106,18 @@ def _cmd_audit(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_ui(args: argparse.Namespace) -> int:
+    from reviewer0.ui.server import run_ui_server
+
+    return run_ui_server(port=args.port, open_browser=not args.no_open)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
     if args.command == "audit":
         return _cmd_audit(args)
+    if args.command == "ui":
+        return _cmd_ui(args)
     parser.print_help()
     return 3

@@ -110,6 +110,20 @@ Multiple works [1-3] establish the baseline.
     assert findings == []
 
 
+def test_cite003_zh_narrative_strips_leading_prepositions() -> None:
+    md = """# 实证设计
+
+基于张三等（2023）的方法，并参考李明（2024）的检验框架。
+
+## 参考文献
+
+[1] 张三, 王五. (2023). 沪深300波动率建模研究. 金融研究.
+[2] 李明. (2024). 资本市场风险度量实证分析. 经济研究.
+"""
+    findings = [f for f in _run_cite(md) if f.rule_id == "CITE-003"]
+    assert findings == []
+
+
 # --- CITE-005 & CITE-006: Hygiene summary & duplicates ---
 
 def test_cite005_and_cite006_hygiene_ratios_and_duplicates() -> None:

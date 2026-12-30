@@ -58,8 +58,13 @@ ZH_PAREN_CITE_RE = re.compile(
     r"[（(]\s*([\u4e00-\u9fff]{2,4}?)(?:等|[和与、][\u4e00-\u9fff]{2,4})?\s*[,，]\s*(19\d{2}|20[0-3]\d)[a-z]?\s*[)）]"
 )
 ZH_NARRATIVE_CITE_RE = re.compile(
-    r"([\u4e00-\u9fff]{2,4}?)(?:等|[和与][\u4e00-\u9fff]{2,4})?\s*[（(]\s*(19\d{2}|20[0-3]\d)[a-z]?\s*[)）]"
+    r"([\u4e00-\u9fff]{2,6}?)(?:等|[和与][\u4e00-\u9fff]{2,4})?\s*[（(]\s*(19\d{2}|20[0-3]\d)[a-z]?\s*[)）]"
 )
+ZH_LEAD_PREFIX_RE = re.compile(
+    r"^(?:基于|根据|参考|借鉴|按照|沿用|遵循|采用|结合|正如|如同|随着|关于|针对|对于|类似|通过|利用|使用|以及|包括|其中|例如|比如|对比|相比|参照|依照|依据|学者|文献|论文|研究)"
+)
+ZH_LEAD_SINGLE_CHAR_RE = re.compile(r"^[与和如由及同向对将把被在从以按据像]")
+ZH_FIRST_AUTHOR_RE = re.compile(r"^\s*(?:\[\d+\]|\d+\.)?\s*([\u4e00-\u9fff]{2,4})\b")
 
 STOP_AUTHOR_WORDS = {
     "table", "figure", "fig", "section", "chapter", "panel", "model", "january",
@@ -422,11 +427,17 @@ class CitationsEngine:
                 if surname not in STOP_AUTHOR_WORDS:
                     cited_author_year.setdefault((surname, year), (p.index, f"{m.group(1)} ({item_y})"))
 
-            for rx in (ZH_PAREN_CITE_RE, ZH_NARRATIVE_CITE_RE):
-                for m in rx.finditer(clean):
-                    author = m.group(1)
-                    year = int(m.group(2))
-                    cited_author_year.setdefault((author, year), (p.index, f"{author} ({year})"))
+            for m in ZH_PAREN_CITE_RE.finditer(clean):
+                author = m.group(1)
+                year = int(m.group(2))
+                cited_author_year.setdefault((author, year), (p.index, f"{author} ({year})"))
+
+            for m in ZH_NARRATIVE_CITE_RE.finditer(clean):
+                author = self._clean_zh_narrative_author(m.group(1))
+                if len(author) < 2:
+                    continue
+                year = int(m.group(2))
+                cited_author_year.setdefault((author, year), (p.index, f"{author} ({year})"))
 
         if not refs:
             if ctx.profile == "academic" and (len(cited_numeric) + len(cited_author_year) >= 2):
@@ -510,18 +521,37 @@ class CitationsEngine:
                     )
         return findings
 
+    def _clean_zh_narrative_author(self, raw: str) -> str:
+        cur = raw.strip()
+        for _ in range(3):
+            nxt = ZH_LEAD_PREFIX_RE.sub("", cur)
+            if nxt != cur and len(nxt) >= 2:
+                cur = nxt
+            else:
+                break
+        if len(cur) >= 3:
+            nxt = ZH_LEAD_SINGLE_CHAR_RE.sub("", cur)
+            if len(nxt) >= 2:
+                cur = nxt
+        return cur
+
     def _match_author_year_ref(
         self,
         author_key: str,
         year: int,
         refs: list[ReferenceIR],
     ) -> ReferenceIR | None:
+        is_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in author_key)
         for ref in refs:
             if ref.year != year:
                 continue
             head = ref.raw_text[:120].lower()
             if author_key in head:
                 return ref
+            if is_cjk:
+                m_fa = ZH_FIRST_AUTHOR_RE.match(ref.raw_text)
+                if m_fa and author_key.endswith(m_fa.group(1)):
+                    return ref
         return None
 
     def _check_bibliography_hygiene(self, ctx: AuditContext) -> list[Finding]:
