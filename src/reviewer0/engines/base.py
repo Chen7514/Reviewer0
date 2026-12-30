@@ -1,0 +1,129 @@
+"""Engine orchestration, profile auto-detection, and shared AuditContext."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Literal, Protocol
+
+from reviewer0.models import AuditReport, DataSourceIR, DocumentIR, Finding, ProfileName, Severity
+
+ACADEMIC_SIGNAL_RE = re.compile(
+    r"\b(?:abstract|references|bibliography|p-value|t-stat|std\.\s*err|regression|ols|panel\s+[ab])\b"
+    r"|(?:摘要|参考文献|显著性|回归结果|标准误|实证分析|引言)",
+    re.IGNORECASE,
+)
+BUSINESS_SIGNAL_RE = re.compile(
+    r"\b(?:ebitda|revenue|guidance|quarter|q[1-4]\s*20\d{2}|kpi|okr|executive\s+summary|fy20\d{2})\b"
+    r"|(?:营收|净利润|毛利率|同比|环比|业绩预告|投资建议|研报|季度报告)",
+    re.IGNORECASE,
+)
+
+
+@dataclass(slots=True)
+class AuditContext:
+    document: DocumentIR
+    data_sources: list[DataSourceIR] = field(default_factory=list)
+    profile: Literal["academic", "business", "general"] = "general"
+    verify_citations: bool = False
+    lang: Literal["auto", "en", "zh"] = "auto"
+
+
+class RuleEngine(Protocol):
+    name: str
+
+    def run(self, ctx: AuditContext) -> list[Finding]: ...
+
+
+def detect_profile(
+    document: DocumentIR,
+    requested: ProfileName = "auto",
+) -> Literal["academic", "business", "general"]:
+    if requested != "auto":
+        return requested
+
+    full_text = "\n".join(p.text for p in document.paragraphs if not p.is_code_block)[:15000]
+    acad_hits = len(ACADEMIC_SIGNAL_RE.findall(full_text))
+    if document.references:
+        acad_hits += 3
+    for tbl in document.tables:
+        if tbl.note and re.search(r"\*\s*p\s*<|显著性|standard\s+error|标准误", tbl.note, re.IGNORECASE):
+            acad_hits += 2
+
+    biz_hits = len(BUSINESS_SIGNAL_RE.findall(full_text))
+
+    if acad_hits >= 3 and acad_hits >= biz_hits:
+        return "academic"
+    if biz_hits >= 3 and biz_hits > acad_hits:
+        return "business"
+    return "general"
+
+
+def get_default_engines() -> list[RuleEngine]:
+    from reviewer0.engines.hygiene import HygieneEngine
+    from reviewer0.engines.math_check import MathCheckEngine
+
+    engines: list[RuleEngine] = [
+        MathCheckEngine(),
+        HygieneEngine(),
+    ]
+    # Phase 2 engines will plug in here seamlessly once implemented
+    return engines
+
+
+def run_audit(
+    document: DocumentIR,
+    data_sources: list[DataSourceIR] | None = None,
+    *,
+    profile: ProfileName = "auto",
+    verify_citations: bool = False,
+    lang: Literal["auto", "en", "zh"] = "auto",
+    engines: list[RuleEngine] | None = None,
+) -> AuditReport:
+    resolved_profile = detect_profile(document, requested=profile)
+    ctx = AuditContext(
+        document=document,
+        data_sources=list(data_sources or []),
+        profile=resolved_profile,
+        verify_citations=verify_citations,
+        lang=lang,
+    )
+
+    active_engines = engines if engines is not None else get_default_engines()
+    findings: list[Finding] = []
+    engine_counts: dict[str, int] = {}
+
+    for eng in active_engines:
+        eng_findings = eng.run(ctx)
+        findings.extend(eng_findings)
+        engine_counts[eng.name] = len(eng_findings)
+
+    severity_rank = {Severity.CRITICAL: 0, Severity.WARNING: 1, Severity.INFO: 2}
+    findings.sort(
+        key=lambda f: (
+            severity_rank[f.severity],
+            f.rule_id,
+            f.location.table_index if f.location.table_index is not None else 999999,
+            f.location.paragraph_index if f.location.paragraph_index is not None else 999999,
+        )
+    )
+
+    summary = {
+        "paragraphs": len(document.paragraphs),
+        "tables": len(document.tables),
+        "figures": len(document.figures),
+        "references": len(document.references),
+        "data_sources": len(ctx.data_sources),
+        "findings_by_engine": engine_counts,
+    }
+
+    return AuditReport(
+        schema_version="1.0",
+        source_path=document.source_path,
+        data_paths=[ds.source_path for ds in ctx.data_sources],
+        profile_requested=profile,
+        profile_resolved=resolved_profile,
+        language_hint=document.language_hint,
+        findings=findings,
+        summary=summary,
+    )

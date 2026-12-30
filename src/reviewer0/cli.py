@@ -1,0 +1,104 @@
+"""Command-line interface for Reviewer0 (`reviewer0` / `r0`)."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from reviewer0 import __version__
+from reviewer0.engines.base import run_audit
+from reviewer0.parsers import parse_document
+from reviewer0.parsers.data_loader import load_data_sources
+from reviewer0.reporters import render_json, render_markdown, render_terminal
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="r0",
+        description="Reviewer0 — Let Reviewer 0 roast your draft before Reviewer 2 does.",
+    )
+    parser.add_argument("--version", action="version", version=f"reviewer0 {__version__}")
+
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    audit_p = sub.add_parser("audit", help="Run deterministic audit on a .docx or .md manuscript.")
+    audit_p.add_argument("doc", help="Path to target document (.docx, .md, .txt).")
+    audit_p.add_argument(
+        "--data",
+        nargs="+",
+        default=[],
+        help="Optional external source data files (.csv, .tsv, .xlsx, .json).",
+    )
+    audit_p.add_argument(
+        "--profile",
+        choices=["auto", "academic", "business", "general"],
+        default="auto",
+        help="Audit rule profile (default: auto).",
+    )
+    audit_p.add_argument(
+        "--lang",
+        choices=["auto", "en", "zh"],
+        default="auto",
+        help="Language hint override (default: auto).",
+    )
+    audit_p.add_argument(
+        "--verify-citations",
+        action="store_true",
+        help="Opt-in online verification of DOIs/titles via free public academic APIs.",
+    )
+    audit_p.add_argument("--json", dest="json_out", help="Write JSON report to file (or '-' for stdout).")
+    audit_p.add_argument("--md", dest="md_out", help="Write Markdown fix checklist to file.")
+    audit_p.add_argument(
+        "--strict",
+        action="store_true",
+        help="Exit with code 1 if WARNING findings are present (CRITICAL always exits 2).",
+    )
+    audit_p.add_argument("--no-color", action="store_true", help="Disable ANSI colors in terminal output.")
+
+    return parser
+
+
+def _cmd_audit(args: argparse.Namespace) -> int:
+    try:
+        doc = parse_document(args.doc)
+        data_sources = load_data_sources(args.data) if args.data else []
+        report = run_audit(
+            doc,
+            data_sources,
+            profile=args.profile,
+            verify_citations=args.verify_citations,
+            lang=args.lang,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 3
+    except Exception as exc:  # pragma: no cover - defensive runtime guard
+        print(f"Unexpected error: {exc}", file=sys.stderr)
+        return 3
+
+    if args.json_out == "-":
+        print(render_json(report))
+    else:
+        use_color = sys.stdout.isatty() and not args.no_color
+        print(render_terminal(report, color=use_color))
+        if args.json_out:
+            Path(args.json_out).write_text(render_json(report), encoding="utf-8")
+
+    if args.md_out:
+        Path(args.md_out).write_text(render_markdown(report), encoding="utf-8")
+
+    if report.critical_count > 0:
+        return 2
+    if args.strict and report.warning_count > 0:
+        return 1
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "audit":
+        return _cmd_audit(args)
+    parser.print_help()
+    return 3
