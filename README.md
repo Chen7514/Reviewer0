@@ -6,6 +6,7 @@
 
 *Zero-API-key, local-first, deterministic auditor for academic manuscripts and financial/business reports.*
 
+[![PyPI](https://img.shields.io/pypi/v/reviewer0)](https://pypi.org/project/reviewer0/)
 [![CI](https://github.com/Chen7514/Reviewer0/actions/workflows/ci.yml/badge.svg)](https://github.com/Chen7514/Reviewer0/actions/workflows/ci.yml)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
@@ -67,13 +68,15 @@ Existing tools cover fragmented slices of the problem—and either force manual 
 
 ## 3-Line Quickstart
 
-Install directly from GitHub in one line (or `pip install -e .` from a local clone; runtime installs only two lightweight pure-Python packages: `python-docx` and `openpyxl`—no `pandas`, `numpy`, or `torch`):
+Install from PyPI in one line (runtime installs only two lightweight pure-Python packages: `python-docx` and `openpyxl`—no `pandas`, `numpy`, or `torch`):
 
 ```bash
-pip install git+https://github.com/Chen7514/Reviewer0.git
+pip install reviewer0
 r0 demo --out-dir ./reviewer0_demo
 r0 audit your_paper.docx --data results.csv --out report.html
 ```
+
+Or try it with zero install using `uvx`: `uvx --from reviewer0 r0 demo` (switch global default language to Simplified Chinese anytime with `r0 lang zh`).
 
 Or launch the **localhost-only drag-and-drop workbench** (includes a **Try Built-in Demo** button and live **EN / 中文** toggle; binds strictly to loopback):
 

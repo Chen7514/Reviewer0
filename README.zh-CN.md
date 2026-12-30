@@ -6,6 +6,7 @@
 
 *零 API Key、本地优先、100% 确定性的学术论文与金融/商业报告全自动审阅台。*
 
+[![PyPI](https://img.shields.io/pypi/v/reviewer0)](https://pypi.org/project/reviewer0/)
 [![CI](https://github.com/Chen7514/Reviewer0/actions/workflows/ci.yml/badge.svg)](https://github.com/Chen7514/Reviewer0/actions/workflows/ci.yml)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
@@ -67,13 +68,15 @@ Reviewer0（命令 `reviewer0`，短别名 `r0`）支持拖入 `.docx` 或 `.md`
 
 ## 3 行命令快速上手
 
-一行命令直接从 GitHub 安装（或在本地克隆后运行 `pip install -e .`；运行时仅安装 `python-docx` 与 `openpyxl` 两个轻量纯 Python 包，零 `pandas`/`numpy`/`torch` 臃肿依赖）：
+一行命令直接从 PyPI 安装（运行时仅安装 `python-docx` 与 `openpyxl` 两个轻量纯 Python 包，零 `pandas`/`numpy`/`torch` 臃肿依赖）：
 
 ```bash
-pip install git+https://github.com/Chen7514/Reviewer0.git
+pip install reviewer0
 r0 demo --out-dir ./reviewer0_demo
 r0 audit your_paper.docx --data results.csv --out report.html
 ```
+
+也可以免安装直接体验：`uvx --from reviewer0 r0 demo`（运行 `r0 lang zh` 可全局切换为简体中文）。
 
 或者直接启动**本机拖拽工作台**（浏览器拖入 Word + CSV 即可体检，仅绑定本机回环地址）：
 
