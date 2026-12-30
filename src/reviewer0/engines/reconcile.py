@@ -112,6 +112,26 @@ def _norm_key(text: str) -> str:
     return clean
 
 
+# Contrastive / multi-metric clause boundaries for claim-to-label scoping
+CLAUSE_BOUNDARY_RE = re.compile(
+    r"(?:[;；]|,\s*(?:while|whereas)\b|\b(?:while|whereas)\b|，\s*(?:而|但|其中|同时))",
+    re.IGNORECASE,
+)
+
+
+def _active_clause(sentence: str, claim_start: int, claim_end: int) -> tuple[str, int]:
+    """Return (clause_text, local_claim_start) containing [claim_start, claim_end]."""
+    c_start = 0
+    c_end = len(sentence)
+    for m in CLAUSE_BOUNDARY_RE.finditer(sentence):
+        if m.end() <= claim_start:
+            c_start = m.end()
+        elif m.start() >= claim_end:
+            c_end = m.start()
+            break
+    return sentence[c_start:c_end], claim_start - c_start
+
+
 def _extract_tokens(text: str) -> set[str]:
     low = text.lower()
     tokens: set[str] = set()
@@ -479,7 +499,8 @@ class ReconcileEngine:
         sentence: str,
         tables: list[TableIR],
     ) -> tuple[TableIR, int, int, CellIR, ParsedNumber, str, str] | None:
-        sent_low = sentence.lower()
+        clause_text, local_claim_pos = _active_clause(sentence, claim.start, claim.end)
+        sent_low = clause_text.lower()
 
         best_score = 0.0
         best_candidates: list[tuple[float, TableIR, int, int, CellIR, ParsedNumber, str, str]] = []
@@ -500,7 +521,7 @@ class ReconcileEngine:
             if claim_embedded_in_label:
                 return None
 
-            # Find candidate columns matching sentence context with distance weighting
+            # Find candidate columns matching active clause context with distance weighting
             col_scores: dict[int, float] = {}
             numeric_cols: list[int] = []
             for c_idx in range(1, len(headers)):
@@ -512,11 +533,11 @@ class ReconcileEngine:
                     for r in table.rows
                 ):
                     numeric_cols.append(c_idx)
-                s = self._label_match_score(hdr, sent_low, claim.start)
+                s = self._label_match_score(hdr, sent_low, local_claim_pos)
                 if s > 0:
                     col_scores[c_idx] = s
 
-            # Find candidate rows matching sentence context with distance weighting
+            # Find candidate rows matching active clause context with distance weighting
             row_scores: dict[int, float] = {}
             for r_idx, row in enumerate(table.rows):
                 if not row:
@@ -524,7 +545,7 @@ class ReconcileEngine:
                 lbl = row[0].text.strip()
                 if not lbl:
                     continue
-                s = self._label_match_score(lbl, sent_low, claim.start)
+                s = self._label_match_score(lbl, sent_low, local_claim_pos)
                 if s > 0:
                     row_scores[r_idx] = s
 
@@ -607,8 +628,12 @@ class ReconcileEngine:
                     best = score
             return max(1.0, best)
 
-        # Token overlap fallback
+        # Token overlap fallback with YoY/QoQ synonym expansion
         lbl_tokens = _extract_tokens(clean_lbl)
+        if "yoy" in lbl_tokens:
+            lbl_tokens.update({"year-over-year", "year over year", "同比"})
+        if "qoq" in lbl_tokens:
+            lbl_tokens.update({"quarter-over-quarter", "quarter over quarter", "环比"})
         if not lbl_tokens:
             return 0.0
         local_ctx = full_sent[max(0, claim_pos - 60) : min(len(full_sent), claim_pos + 35)]

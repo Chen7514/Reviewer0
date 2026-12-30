@@ -226,3 +226,32 @@ def test_recon004_zh_generic_count_words_do_not_false_positive() -> None:
     md = "# 数据\n\n本文样本共有 701 个交易日。全文共 38 篇文献，包含 19 个特征。\n"
     findings = [f for f in _run_recon(md) if f.rule_id == "RECON-004"]
     assert findings == []
+
+
+def test_recon002_cross_clause_isolation_and_yoy_synonym() -> None:
+    clean_md = """# Results
+
+As shown in Table 1, Volatility fell by 2.0% year-over-year, while Momentum incurred a fee of 18.5 bps.
+
+Table 1. Strategy Summary
+| Strategy | YoY Growth (%) | Fee (bps) |
+| --- | --- | --- |
+| Volatility | -2.0% | 9.5 |
+| Momentum | 18.0% | 18.5 |
+"""
+    assert _run_recon(clean_md) == []
+
+    faulty_md = """# Results
+
+As shown in Table 1, Volatility rose by 2.0% year-over-year, while Momentum incurred a fee of 18.5%.
+
+Table 1. Strategy Summary
+| Strategy | YoY Growth (%) | Fee (bps) |
+| --- | --- | --- |
+| Volatility | -2.0% | 9.5 |
+| Momentum | 18.0% | 18.5 |
+"""
+    findings = _run_recon(faulty_md)
+    rule_ids = {f.rule_id for f in findings}
+    assert "RECON-002" in rule_ids
+    assert "RECON-007" in rule_ids
