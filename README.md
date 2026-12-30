@@ -239,7 +239,7 @@ pytest -v
 python -m benchmarks.evaluate
 ```
 
-CI runs the same checks across Ubuntu, Windows, and macOS on Python 3.11, 3.12, and 3.13 (`.github/workflows/ci.yml`).
+CI runs the same checks across Ubuntu and Windows on Python 3.11, 3.12, and 3.13 on every push (`.github/workflows/ci.yml`), with dedicated macOS verification on releases, weekly schedules, and manual runs (`.github/workflows/ci-macos.yml`).
 
 ## Roadmap
 
