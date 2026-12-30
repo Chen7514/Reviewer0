@@ -1,0 +1,896 @@
+"""Engine 3: Cross-references & citation integrity (CITE-001 .. CITE-006)."""
+
+from __future__ import annotations
+
+import datetime
+import json
+import os
+import re
+import sqlite3
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from collections import Counter
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+
+from reviewer0.engines.base import AuditContext
+from reviewer0.models import DocumentIR, Finding, Location, ParagraphIR, ReferenceIR, Severity
+from reviewer0.parsers import is_references_heading
+
+# Cross-reference extraction patterns (EN + ZH, supports appendix prefixes like A1)
+TABLE_BODY_REF_RE = re.compile(
+    r"(?:\b(?:Tables?|Tabs?\.)\s*(?P<en>[A-Z]?\d+(?:\.\d+)?(?:\s*(?:,|and|&)\s*[A-Z]?\d+(?:\.\d+)?)*)\b)"
+    r"|(?:表\s*(?P<zh>[A-Z]?\d+(?:[-.]\d+)?))",
+    re.IGNORECASE,
+)
+FIG_BODY_REF_RE = re.compile(
+    r"(?:\b(?:Figures?|Figs?\.)\s*(?P<en>[A-Z]?\d+(?:\.\d+)?(?:\s*(?:,|and|&)\s*[A-Z]?\d+(?:\.\d+)?)*)\b)"
+    r"|(?:图\s*(?P<zh>[A-Z]?\d+(?:[-.]\d+)?))",
+    re.IGNORECASE,
+)
+FLOAT_ID_TOKEN_RE = re.compile(r"[A-Z]?\d+(?:[-.]\d+)?", re.IGNORECASE)
+
+# Masking before citation scanning
+INLINE_CODE_RE = re.compile(r"`[^`]+`")
+INLINE_MATH_RE = re.compile(r"\$[^$\n]+\$")
+URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
+
+# Numeric bracket citations: [1], [1, 3], [2-5], [1, 3–5] — must NOT follow identifier char (avoids arr[1])
+NUMERIC_CITE_RE = re.compile(
+    r"(?<![A-Za-z0-9_)\]])\[\s*(\d{1,3}(?:\s*[-–—]\s*\d{1,3})?(?:\s*[,，;；]\s*\d{1,3}(?:\s*[-–—]\s*\d{1,3})?)*)\s*\]"
+)
+
+# Author-Year parenthetical & narrative citations (EN + ZH)
+EN_PAREN_CITE_RE = re.compile(
+    r"\(([^()\n]{3,140}?(?:19\d{2}|20[0-3]\d)[a-z]?[^()\n]{0,40})\)"
+)
+EN_AUTHOR_YEAR_ITEM_RE = re.compile(
+    r"(?:^|[;；]\s*)(?:(?:see|e\.g\.|cf\.)\s+)?([A-Z][A-Za-z'\-]+)(?:\s+(?:et\s+al\.?|(?:&|and)\s+[A-Z][A-Za-z'\-]+))?,?\s*(19\d{2}|20[0-3]\d)[a-z]?"
+)
+EN_NARRATIVE_CITE_RE = re.compile(
+    r"\b([A-Z][A-Za-z'\-]{2,})(?:\s+(?:et\s+al\.?|(?:&|and)\s+[A-Z][A-Za-z'\-]+))?\s*\(\s*(19\d{2}|20[0-3]\d)[a-z]?\s*\)"
+)
+ZH_PAREN_CITE_RE = re.compile(
+    r"[（(]\s*([\u4e00-\u9fff]{2,4}?)(?:等|[和与、][\u4e00-\u9fff]{2,4})?\s*[,，]\s*(19\d{2}|20[0-3]\d)[a-z]?\s*[)）]"
+)
+ZH_NARRATIVE_CITE_RE = re.compile(
+    r"([\u4e00-\u9fff]{2,4}?)(?:等|[和与][\u4e00-\u9fff]{2,4})?\s*[（(]\s*(19\d{2}|20[0-3]\d)[a-z]?\s*[)）]"
+)
+
+STOP_AUTHOR_WORDS = {
+    "table", "figure", "fig", "section", "chapter", "panel", "model", "january",
+    "february", "march", "april", "may", "june", "july", "august", "september",
+    "october", "november", "december", "spring", "summer", "autumn", "winter",
+    "quarter", "year", "years", "since", "from", "between", "during", "after",
+    "before", "period", "sample", "data", "wind", "csmar", "bloomberg", "reuters",
+}
+
+HttpFetcher = Callable[[str, float], tuple[int, str]]
+
+
+def _default_http_fetch(url: str, timeout: float = 5.0) -> tuple[int, str]:
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "Reviewer0/0.1.0 (local deterministic manuscript auditor)",
+            "Accept": "application/json, application/xml, text/xml, */*",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            status = getattr(resp, "status", 200)
+            body = resp.read().decode("utf-8", errors="replace")
+            return (int(status), body)
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace") if exc.fp else ""
+        return (int(exc.code), body)
+
+
+def _norm_title_tokens(title: str) -> set[str]:
+    low = re.sub(r"[^a-zA-Z0-9\u4e00-\u9fff]+", " ", title.lower())
+    return {
+        t
+        for t in low.split()
+        if len(t) >= 3 or any("\u4e00" <= ch <= "\u9fff" for ch in t)
+    }
+
+
+def _title_similarity(a: str, b: str) -> float:
+    ta = _norm_title_tokens(a)
+    tb = _norm_title_tokens(b)
+    if not ta or not tb:
+        return 0.0
+    inter = len(ta & tb)
+    denom = min(len(ta), len(tb))
+    return inter / denom if denom else 0.0
+
+
+def _norm_title_key(title: str) -> str:
+    return re.sub(r"[^a-zA-Z0-9\u4e00-\u9fff]+", "", title.lower())
+
+
+def _mask_citation_noise(text: str) -> str:
+    masked = text
+    for rx in (URL_RE, INLINE_CODE_RE, INLINE_MATH_RE):
+        masked = rx.sub(lambda m: " " * (m.end() - m.start()), masked)
+    return masked
+
+
+def _expand_numeric_list(spec: str) -> list[str]:
+    keys: list[str] = []
+    for part in re.split(r"[,，;；]", spec):
+        part = part.strip()
+        if not part:
+            continue
+        m_range = re.match(r"^(\d{1,3})\s*[-–—]\s*(\d{1,3})$", part)
+        if m_range:
+            lo, hi = int(m_range.group(1)), int(m_range.group(2))
+            if 1 <= lo <= hi and (hi - lo) <= 30:
+                keys.extend(str(k) for k in range(lo, hi + 1))
+        elif part.isdigit():
+            val = int(part)
+            if 1 <= val <= 999:
+                keys.append(str(val))
+    return keys
+
+
+class _CitationCache:
+    """Lightweight SQLite cache for online DOI/arXiv/OpenAlex verification."""
+
+    def __init__(self, cache_path: Path | None = None) -> None:
+        if cache_path is None:
+            base = os.environ.get("REVIEWER0_CACHE_DIR")
+            cache_dir = Path(base) if base else (Path.home() / ".cache" / "reviewer0")
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            cache_path = cache_dir / "citations.sqlite"
+        else:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+        self.path = cache_path
+        self._init_db()
+
+    def _init_db(self) -> None:
+        with sqlite3.connect(self.path) as conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS citation_cache ("
+                "cache_key TEXT PRIMARY KEY, "
+                "payload TEXT NOT NULL, "
+                "updated_at TEXT NOT NULL)"
+            )
+
+    def get(self, key: str) -> dict[str, Any] | None:
+        with sqlite3.connect(self.path) as conn:
+            row = conn.execute(
+                "SELECT payload FROM citation_cache WHERE cache_key = ?", (key,)
+            ).fetchone()
+        if not row:
+            return None
+        try:
+            data = json.loads(row[0])
+            return data if isinstance(data, dict) else None
+        except json.JSONDecodeError:
+            return None
+
+    def set(self, key: str, payload: dict[str, Any]) -> None:
+        now = datetime.datetime.now(datetime.UTC).isoformat()
+        with sqlite3.connect(self.path) as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO citation_cache (cache_key, payload, updated_at) VALUES (?, ?, ?)",
+                (key, json.dumps(payload, ensure_ascii=False), now),
+            )
+
+
+class CitationsEngine:
+    name = "citations"
+
+    def __init__(
+        self,
+        *,
+        http_fetcher: HttpFetcher | None = None,
+        cache_path: Path | None = None,
+    ) -> None:
+        self._http_fetcher = http_fetcher or _default_http_fetch
+        self._cache_path = cache_path
+
+    def run(self, ctx: AuditContext) -> list[Finding]:
+        findings: list[Finding] = []
+        findings.extend(self._check_float_cross_refs(ctx))
+        findings.extend(self._check_bibliography_pairing(ctx))
+        findings.extend(self._check_bibliography_hygiene(ctx))
+        findings.extend(self._check_duplicate_references(ctx))
+        if ctx.verify_citations and ctx.document.references:
+            findings.extend(self._verify_references_online(ctx))
+        return findings
+
+    def _body_paragraphs(self, doc: DocumentIR) -> list[ParagraphIR]:
+        """Return non-code paragraphs outside the References section."""
+        body: list[ParagraphIR] = []
+        in_refs = False
+        for p in doc.paragraphs:
+            if p.heading_level is not None and is_references_heading(p.text):
+                in_refs = True
+                continue
+            if not in_refs and is_references_heading(p.text):
+                in_refs = True
+                continue
+            if in_refs:
+                if p.heading_level is not None and not is_references_heading(p.text):
+                    in_refs = False
+                else:
+                    continue
+            if not p.is_code_block and p.text.strip():
+                body.append(p)
+        return body
+
+    def _check_float_cross_refs(self, ctx: AuditContext) -> list[Finding]:
+        """CITE-001 (dangling table/figure refs) + CITE-002 (gaps, duplicates, orphan floats)."""
+        doc = ctx.document
+        src = doc.source_path
+        findings: list[Finding] = []
+
+        caption_texts: set[str] = set()
+        declared_tables: list[tuple[str, int, str | None]] = []
+        for t in doc.tables:
+            if t.caption:
+                caption_texts.add(t.caption.strip())
+            if t.table_id:
+                declared_tables.append((t.table_id.strip().upper(), t.index, t.caption))
+
+        declared_figs: list[tuple[str, int, str]] = []
+        for fig in doc.figures:
+            caption_texts.add(fig.caption.strip())
+            if fig.figure_id:
+                declared_figs.append((fig.figure_id.strip().upper(), fig.paragraph_index, fig.caption))
+
+        declared_table_set = {tid for tid, _, _ in declared_tables}
+        declared_fig_set = {fid for fid, _, _ in declared_figs}
+
+        referenced_tables: set[str] = set()
+        referenced_figs: set[str] = set()
+        reported_dangling: set[tuple[str, str]] = set()
+
+        for p in self._body_paragraphs(doc):
+            if p.text.strip() in caption_texts:
+                continue
+            clean = _mask_citation_noise(p.text)
+
+            for m in TABLE_BODY_REF_RE.finditer(clean):
+                raw_ids = m.group("en") or m.group("zh") or ""
+                for tok in FLOAT_ID_TOKEN_RE.findall(raw_ids):
+                    tid = tok.upper()
+                    referenced_tables.add(tid)
+                    if tid not in declared_table_set and ("table", tid) not in reported_dangling:
+                        reported_dangling.add(("table", tid))
+                        findings.append(
+                            Finding(
+                                rule_id="CITE-001",
+                                engine="citations",
+                                severity=Severity.CRITICAL,
+                                title="Dangling Table cross-reference",
+                                message=(
+                                    f"Prose in P{p.index + 1} references Table {tid}, "
+                                    f"but no caption matching Table {tid} exists in the document."
+                                ),
+                                location=Location(
+                                    source_file=src,
+                                    paragraph_index=p.index,
+                                    section=" > ".join(p.section_path) if p.section_path else None,
+                                ),
+                                evidence={
+                                    "referenced_id": f"Table {tid}",
+                                    "declared_tables": sorted(declared_table_set),
+                                    "quoted_text": p.text[:160],
+                                },
+                                suggestion=f"Add Table {tid} caption or fix the cross-reference in P{p.index + 1}.",
+                            )
+                        )
+
+            for m in FIG_BODY_REF_RE.finditer(clean):
+                raw_ids = m.group("en") or m.group("zh") or ""
+                for tok in FLOAT_ID_TOKEN_RE.findall(raw_ids):
+                    fid = tok.upper()
+                    referenced_figs.add(fid)
+                    if fid not in declared_fig_set and ("figure", fid) not in reported_dangling:
+                        reported_dangling.add(("figure", fid))
+                        findings.append(
+                            Finding(
+                                rule_id="CITE-001",
+                                engine="citations",
+                                severity=Severity.CRITICAL,
+                                title="Dangling Figure cross-reference",
+                                message=(
+                                    f"Prose in P{p.index + 1} references Figure {fid}, "
+                                    f"but no caption matching Figure {fid} exists in the document."
+                                ),
+                                location=Location(
+                                    source_file=src,
+                                    paragraph_index=p.index,
+                                    section=" > ".join(p.section_path) if p.section_path else None,
+                                ),
+                                evidence={
+                                    "referenced_id": f"Figure {fid}",
+                                    "declared_figures": sorted(declared_fig_set),
+                                    "quoted_text": p.text[:160],
+                                },
+                                suggestion=f"Add Figure {fid} caption or fix the cross-reference in P{p.index + 1}.",
+                            )
+                        )
+
+        findings.extend(self._check_float_sequence("Table", declared_tables, referenced_tables, src))
+        findings.extend(self._check_float_sequence("Figure", declared_figs, referenced_figs, src))
+        return findings
+
+    def _check_float_sequence(
+        self,
+        kind: str,
+        declared: list[tuple[str, int, str | None]],
+        referenced: set[str],
+        src: str,
+    ) -> list[Finding]:
+        if not declared:
+            return []
+        findings: list[Finding] = []
+        counts = Counter(fid for fid, _, _ in declared)
+        for fid, cnt in counts.items():
+            if cnt > 1:
+                findings.append(
+                    Finding(
+                        rule_id="CITE-002",
+                        engine="citations",
+                        severity=Severity.WARNING,
+                        title=f"Duplicate {kind} caption number",
+                        message=f"{kind} {fid} is declared {cnt} times in the document.",
+                        location=Location(source_file=src),
+                        evidence={"kind": kind, "id": fid, "count": cnt},
+                        suggestion=f"Renumber duplicate {kind} {fid} captions.",
+                    )
+                )
+
+        int_ids = sorted({int(fid) for fid, _, _ in declared if fid.isdigit()})
+        if int_ids:
+            expected_range = set(range(1, max(int_ids) + 1))
+            missing = sorted(expected_range - set(int_ids))
+            if missing:
+                findings.append(
+                    Finding(
+                        rule_id="CITE-002",
+                        engine="citations",
+                        severity=Severity.WARNING,
+                        title=f"{kind} numbering gap detected",
+                        message=(
+                            f"{kind} numbering skips {', '.join(map(str, missing))} "
+                            f"(declared: {', '.join(map(str, int_ids))})."
+                        ),
+                        location=Location(source_file=src),
+                        evidence={"kind": kind, "declared": int_ids, "missing": missing},
+                        suggestion=f"Renumber {kind} captions sequentially without gaps.",
+                    )
+                )
+
+        for fid, idx, cap in declared:
+            if fid not in referenced:
+                loc = Location(
+                    source_file=src,
+                    table_index=idx if kind == "Table" else None,
+                    paragraph_index=idx if kind == "Figure" else None,
+                )
+                findings.append(
+                    Finding(
+                        rule_id="CITE-002",
+                        engine="citations",
+                        severity=Severity.WARNING,
+                        title=f"Orphan {kind} never referenced in prose",
+                        message=f"{kind} {fid} ({cap or 'untitled'}) is never cited in the main text.",
+                        location=loc,
+                        evidence={"kind": kind, "id": fid, "caption": cap},
+                        suggestion=f"Reference {kind} {fid} in the text or move it to an appendix.",
+                    )
+                )
+        return findings
+
+    def _check_bibliography_pairing(self, ctx: AuditContext) -> list[Finding]:
+        """CITE-003: Bidirectional pairing between in-text citations and References list."""
+        doc = ctx.document
+        src = doc.source_path
+        refs = doc.references
+        body_paras = self._body_paragraphs(doc)
+
+        cited_numeric: dict[str, int] = {}
+        cited_author_year: dict[tuple[str, int], tuple[int, str]] = {}
+
+        for p in body_paras:
+            clean = _mask_citation_noise(p.text)
+
+            for m in NUMERIC_CITE_RE.finditer(clean):
+                for key in _expand_numeric_list(m.group(1)):
+                    cited_numeric.setdefault(key, p.index)
+
+            for m in EN_PAREN_CITE_RE.finditer(clean):
+                inner = m.group(1)
+                for item in EN_AUTHOR_YEAR_ITEM_RE.finditer(inner):
+                    surname = item.group(1).lower()
+                    year = int(item.group(2))
+                    if surname not in STOP_AUTHOR_WORDS:
+                        cited_author_year.setdefault((surname, year), (p.index, f"{item.group(1)} ({year})"))
+
+            for m in EN_NARRATIVE_CITE_RE.finditer(clean):
+                surname = m.group(1).lower()
+                year = int(item_y := m.group(2))
+                if surname not in STOP_AUTHOR_WORDS:
+                    cited_author_year.setdefault((surname, year), (p.index, f"{m.group(1)} ({item_y})"))
+
+            for rx in (ZH_PAREN_CITE_RE, ZH_NARRATIVE_CITE_RE):
+                for m in rx.finditer(clean):
+                    author = m.group(1)
+                    year = int(m.group(2))
+                    cited_author_year.setdefault((author, year), (p.index, f"{author} ({year})"))
+
+        if not refs:
+            if ctx.profile == "academic" and (len(cited_numeric) + len(cited_author_year) >= 2):
+                return [
+                    Finding(
+                        rule_id="CITE-003",
+                        engine="citations",
+                        severity=Severity.CRITICAL,
+                        title="In-text citations found but References section is missing",
+                        message=(
+                            f"Found {len(cited_numeric) + len(cited_author_year)} in-text citation(s), "
+                            "but no References / 参考文献 section was detected."
+                        ),
+                        location=Location(source_file=src),
+                        evidence={
+                            "numeric_citations": sorted(cited_numeric.keys())[:10],
+                            "author_year_citations": [v[1] for v in list(cited_author_year.values())[:10]],
+                        },
+                        suggestion="Add a References / 参考文献 section containing all cited works.",
+                    )
+                ]
+            return []
+
+        findings: list[Finding] = []
+        ref_by_num: dict[str, ReferenceIR] = {}
+        for idx, ref in enumerate(refs, 1):
+            key = ref.cite_key or str(idx)
+            ref_by_num[key] = ref
+
+        matched_ref_indices: set[int] = set()
+
+        for num_key, p_idx in sorted(cited_numeric.items(), key=lambda x: int(x[0])):
+            if num_key in ref_by_num:
+                matched_ref_indices.add(ref_by_num[num_key].index)
+            else:
+                findings.append(
+                    Finding(
+                        rule_id="CITE-003",
+                        engine="citations",
+                        severity=Severity.CRITICAL,
+                        title="In-text numeric citation missing from References",
+                        message=f"Citation [{num_key}] (P{p_idx + 1}) does not exist in References ({len(refs)} entries).",
+                        location=Location(source_file=src, paragraph_index=p_idx),
+                        evidence={"cite_key": f"[{num_key}]", "total_references": len(refs)},
+                        suggestion=f"Add entry [{num_key}] to References or correct the citation number.",
+                    )
+                )
+
+        for (author_key, year), (p_idx, display) in cited_author_year.items():
+            matched_ref = self._match_author_year_ref(author_key, year, refs)
+            if matched_ref is not None:
+                matched_ref_indices.add(matched_ref.index)
+            else:
+                findings.append(
+                    Finding(
+                        rule_id="CITE-003",
+                        engine="citations",
+                        severity=Severity.CRITICAL,
+                        title="In-text author-year citation missing from References",
+                        message=f"In-text citation '{display}' (P{p_idx + 1}) has no matching entry in References.",
+                        location=Location(source_file=src, paragraph_index=p_idx),
+                        evidence={"citation": display, "author": author_key, "year": year},
+                        suggestion=f"Add '{display}' to the References section or check spelling/year.",
+                    )
+                )
+
+        if cited_numeric or cited_author_year:
+            for ref in refs:
+                if ref.index not in matched_ref_indices:
+                    findings.append(
+                        Finding(
+                            rule_id="CITE-003",
+                            engine="citations",
+                            severity=Severity.WARNING,
+                            title="Reference listed in bibliography is never cited in text",
+                            message=f"Reference #{ref.index + 1} ('{ref.raw_text[:80]}...') is never cited in the body.",
+                            location=Location(source_file=src, paragraph_index=ref.paragraph_index),
+                            evidence={"reference_index": ref.index + 1, "raw_text": ref.raw_text[:140]},
+                            suggestion="Cite this reference in the main text or remove it from the bibliography.",
+                        )
+                    )
+        return findings
+
+    def _match_author_year_ref(
+        self,
+        author_key: str,
+        year: int,
+        refs: list[ReferenceIR],
+    ) -> ReferenceIR | None:
+        for ref in refs:
+            if ref.year != year:
+                continue
+            head = ref.raw_text[:120].lower()
+            if author_key in head:
+                return ref
+        return None
+
+    def _check_bibliography_hygiene(self, ctx: AuditContext) -> list[Finding]:
+        """CITE-005: Reference hygiene checks + EN/ZH & recent-5-year composition summary."""
+        refs = ctx.document.references
+        if not refs:
+            return []
+
+        src = ctx.document.source_path
+        findings: list[Finding] = []
+        en_cnt = 0
+        zh_cnt = 0
+        years: list[int] = []
+
+        for ref in refs:
+            if ref.lang == "zh":
+                zh_cnt += 1
+            else:
+                en_cnt += 1
+
+            if ref.year is not None:
+                years.append(ref.year)
+            else:
+                findings.append(
+                    Finding(
+                        rule_id="CITE-005",
+                        engine="citations",
+                        severity=Severity.WARNING,
+                        title="Reference entry missing publication year",
+                        message=f"Reference #{ref.index + 1} has no recognizable 4-digit publication year.",
+                        location=Location(source_file=src, paragraph_index=ref.paragraph_index),
+                        evidence={"reference_index": ref.index + 1, "raw_text": ref.raw_text[:140]},
+                        suggestion="Add the publication year to comply with APA / GB/T 7714 formatting.",
+                    )
+                )
+
+            if len(ref.raw_text.strip()) < 22:
+                findings.append(
+                    Finding(
+                        rule_id="CITE-005",
+                        engine="citations",
+                        severity=Severity.WARNING,
+                        title="Malformed or truncated reference entry",
+                        message=f"Reference #{ref.index + 1} ('{ref.raw_text}') looks incomplete.",
+                        location=Location(source_file=src, paragraph_index=ref.paragraph_index),
+                        evidence={"reference_index": ref.index + 1, "raw_text": ref.raw_text},
+                        suggestion="Complete author, year, title, and publication venue for this reference.",
+                    )
+                )
+
+        current_year = datetime.date.today().year
+        recent_cutoff = current_year - 5
+        recent_cnt = sum(1 for y in years if y >= recent_cutoff)
+        total = len(refs)
+        en_pct = round(en_cnt * 100.0 / total, 1)
+        zh_pct = round(zh_cnt * 100.0 / total, 1)
+        recent_pct = round(recent_cnt * 100.0 / total, 1)
+
+        findings.append(
+            Finding(
+                rule_id="CITE-005",
+                engine="citations",
+                severity=Severity.INFO,
+                title="Bibliography composition summary",
+                message=(
+                    f"{total} references: EN {en_cnt} ({en_pct}%), ZH {zh_cnt} ({zh_pct}%), "
+                    f"recent 5 years (>={recent_cutoff}): {recent_cnt}/{total} ({recent_pct}%)."
+                ),
+                location=Location(source_file=src, paragraph_index=refs[0].paragraph_index),
+                evidence={
+                    "total": total,
+                    "en_count": en_cnt,
+                    "en_pct": en_pct,
+                    "zh_count": zh_cnt,
+                    "zh_pct": zh_pct,
+                    "recent_5y_cutoff": recent_cutoff,
+                    "recent_5y_count": recent_cnt,
+                    "recent_5y_pct": recent_pct,
+                },
+                suggestion="Check target journal / course guidelines for English and recent-5-year citation ratios.",
+            )
+        )
+        return findings
+
+    def _check_duplicate_references(self, ctx: AuditContext) -> list[Finding]:
+        """CITE-006: Duplicate DOI or normalized (title, year) bibliography entries."""
+        refs = ctx.document.references
+        if len(refs) < 2:
+            return []
+
+        src = ctx.document.source_path
+        findings: list[Finding] = []
+        seen_doi: dict[str, ReferenceIR] = {}
+        seen_title_year: dict[tuple[str, int | None], ReferenceIR] = {}
+
+        for ref in refs:
+            if ref.doi:
+                d_key = ref.doi.lower().strip()
+                if d_key in seen_doi:
+                    first = seen_doi[d_key]
+                    findings.append(
+                        Finding(
+                            rule_id="CITE-006",
+                            engine="citations",
+                            severity=Severity.WARNING,
+                            title="Duplicate bibliography entry (matching DOI)",
+                            message=(
+                                f"Reference #{ref.index + 1} duplicates Reference #{first.index + 1} "
+                                f"with identical DOI '{ref.doi}'."
+                            ),
+                            location=Location(source_file=src, paragraph_index=ref.paragraph_index),
+                            evidence={
+                                "doi": ref.doi,
+                                "first_index": first.index + 1,
+                                "duplicate_index": ref.index + 1,
+                            },
+                            suggestion=f"Remove duplicate Reference #{ref.index + 1} and update in-text citations.",
+                        )
+                    )
+                    continue
+                seen_doi[d_key] = ref
+
+            if ref.title_guess and len(_norm_title_key(ref.title_guess)) >= 10:
+                ty_key = (_norm_title_key(ref.title_guess), ref.year)
+                if ty_key in seen_title_year:
+                    first = seen_title_year[ty_key]
+                    findings.append(
+                        Finding(
+                            rule_id="CITE-006",
+                            engine="citations",
+                            severity=Severity.WARNING,
+                            title="Duplicate bibliography entry (matching title & year)",
+                            message=(
+                                f"Reference #{ref.index + 1} duplicates Reference #{first.index + 1}: "
+                                f"'{ref.title_guess}' ({ref.year})."
+                            ),
+                            location=Location(source_file=src, paragraph_index=ref.paragraph_index),
+                            evidence={
+                                "title": ref.title_guess,
+                                "year": ref.year,
+                                "first_index": first.index + 1,
+                                "duplicate_index": ref.index + 1,
+                            },
+                            suggestion=f"Merge or remove duplicate Reference #{ref.index + 1}.",
+                        )
+                    )
+                else:
+                    seen_title_year[ty_key] = ref
+        return findings
+
+    def _verify_references_online(self, ctx: AuditContext) -> list[Finding]:
+        """CITE-004: Opt-in zero-key online verification via CrossRef / arXiv / OpenAlex + SQLite cache."""
+        refs = ctx.document.references
+        src = ctx.document.source_path
+        cache = _CitationCache(self._cache_path)
+
+        findings: list[Finding] = []
+        offline_failures = 0
+
+        def verify_one(ref: ReferenceIR) -> tuple[ReferenceIR, dict[str, Any]]:
+            if ref.doi:
+                return (ref, self._lookup_crossref_doi(ref.doi, cache))
+            if ref.arxiv_id:
+                return (ref, self._lookup_arxiv(ref.arxiv_id, cache))
+            if ref.title_guess and len(ref.title_guess.strip()) >= 12:
+                return (ref, self._lookup_openalex_title(ref.title_guess, cache))
+            return (ref, {"status": "skipped"})
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(verify_one, refs))
+
+        for ref, res in results:
+            status = res.get("status")
+            loc = Location(source_file=src, paragraph_index=ref.paragraph_index)
+
+            if status == "network_error":
+                offline_failures += 1
+                continue
+
+            if status == "not_found":
+                source_api = res.get("api", "public registry")
+                sev = Severity.CRITICAL if ref.doi or ref.arxiv_id else Severity.WARNING
+                findings.append(
+                    Finding(
+                        rule_id="CITE-004",
+                        engine="citations",
+                        severity=sev,
+                        title="Unverified or possibly fabricated reference",
+                        message=(
+                            f"Reference #{ref.index + 1} could not be found in {source_api}: "
+                            f"'{ref.doi or ref.arxiv_id or ref.title_guess}'."
+                        ),
+                        location=loc,
+                        evidence={
+                            "reference_index": ref.index + 1,
+                            "api": source_api,
+                            "doi": ref.doi,
+                            "arxiv_id": ref.arxiv_id,
+                            "title_guess": ref.title_guess,
+                        },
+                        suggestion="Verify this citation manually; the DOI/arXiv ID or title may be hallucinated or mistyped.",
+                    )
+                )
+            elif status == "found":
+                remote_title = str(res.get("title") or "")
+                remote_year = res.get("year")
+                if ref.doi and ref.title_guess and remote_title:
+                    sim = _title_similarity(ref.title_guess, remote_title)
+                    if sim < 0.35:
+                        findings.append(
+                            Finding(
+                                rule_id="CITE-004",
+                                engine="citations",
+                                severity=Severity.CRITICAL,
+                                title="DOI resolves to a different paper title",
+                                message=(
+                                    f"Reference #{ref.index + 1} DOI '{ref.doi}' resolves to "
+                                    f"'{remote_title}', which does not match '{ref.title_guess}'."
+                                ),
+                                location=loc,
+                                evidence={
+                                    "doi": ref.doi,
+                                    "draft_title": ref.title_guess,
+                                    "resolved_title": remote_title,
+                                    "similarity": round(sim, 3),
+                                },
+                                suggestion="Check whether the DOI was copy-pasted from a different paper.",
+                            )
+                        )
+                        continue
+                if ref.year and isinstance(remote_year, int) and abs(ref.year - remote_year) >= 2:
+                    findings.append(
+                        Finding(
+                            rule_id="CITE-004",
+                            engine="citations",
+                            severity=Severity.WARNING,
+                            title="Reference publication year contradicts registry metadata",
+                            message=(
+                                f"Reference #{ref.index + 1} lists year {ref.year}, "
+                                f"but {res.get('api')} records publication year {remote_year} for '{remote_title}'."
+                            ),
+                            location=loc,
+                            evidence={
+                                "draft_year": ref.year,
+                                "resolved_year": remote_year,
+                                "resolved_title": remote_title,
+                            },
+                            suggestion=f"Verify whether the publication year should be {remote_year}.",
+                        )
+                    )
+
+        if offline_failures > 0:
+            findings.append(
+                Finding(
+                    rule_id="CITE-004",
+                    engine="citations",
+                    severity=Severity.INFO,
+                    title="Online citation verification partially offline",
+                    message=(
+                        f"{offline_failures}/{len(refs)} reference(s) could not be verified online "
+                        "due to network unavailability or timeout (graceful offline fallback)."
+                    ),
+                    location=Location(source_file=src),
+                    evidence={"offline_failures": offline_failures, "total_references": len(refs)},
+                    suggestion="Re-run with --verify-citations when online to complete registry verification.",
+                )
+            )
+        return findings
+
+    def _lookup_crossref_doi(self, doi: str, cache: _CitationCache) -> dict[str, Any]:
+        cache_key = f"crossref:{doi.lower()}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        url = f"https://api.crossref.org/works/{urllib.parse.quote(doi, safe='')}"
+        try:
+            status, body = self._http_fetcher(url, 5.0)
+        except Exception:
+            return {"status": "network_error", "api": "CrossRef"}
+
+        if status == 404:
+            res = {"status": "not_found", "api": "CrossRef"}
+            cache.set(cache_key, res)
+            return res
+        if status != 200:
+            return {"status": "network_error", "api": "CrossRef"}
+
+        try:
+            msg = json.loads(body).get("message", {})
+            titles = msg.get("title") or []
+            title = titles[0] if titles else ""
+            year = None
+            for date_key in ("issued", "published-print", "published-online", "created"):
+                parts = msg.get(date_key, {}).get("date-parts", [])
+                if parts and parts[0] and isinstance(parts[0][0], int):
+                    year = parts[0][0]
+                    break
+            res = {"status": "found", "api": "CrossRef", "title": title, "year": year}
+            cache.set(cache_key, res)
+            return res
+        except Exception:
+            return {"status": "network_error", "api": "CrossRef"}
+
+    def _lookup_arxiv(self, arxiv_id: str, cache: _CitationCache) -> dict[str, Any]:
+        cache_key = f"arxiv:{arxiv_id.lower()}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        url = f"https://export.arxiv.org/api/query?id_list={urllib.parse.quote(arxiv_id)}"
+        try:
+            status, body = self._http_fetcher(url, 5.0)
+        except Exception:
+            return {"status": "network_error", "api": "arXiv"}
+
+        if status != 200:
+            return {"status": "network_error", "api": "arXiv"}
+        try:
+            root = ET.fromstring(body)
+            ns = {"atom": "http://www.w3.org/2005/Atom"}
+            entry = root.find("atom:entry", ns)
+            if entry is None:
+                res = {"status": "not_found", "api": "arXiv"}
+            else:
+                title_el = entry.find("atom:title", ns)
+                pub_el = entry.find("atom:published", ns)
+                title = " ".join((title_el.text or "").split()) if title_el is not None else ""
+                if not title or title.lower() == "error":
+                    res = {"status": "not_found", "api": "arXiv"}
+                else:
+                    year = int(pub_el.text[:4]) if (pub_el is not None and pub_el.text and pub_el.text[:4].isdigit()) else None
+                    res = {"status": "found", "api": "arXiv", "title": title, "year": year}
+            cache.set(cache_key, res)
+            return res
+        except Exception:
+            return {"status": "network_error", "api": "arXiv"}
+
+    def _lookup_openalex_title(self, title: str, cache: _CitationCache) -> dict[str, Any]:
+        cache_key = f"openalex:{_norm_title_key(title)}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        url = f"https://api.openalex.org/works?search={urllib.parse.quote(title)}&per-page=3"
+        try:
+            status, body = self._http_fetcher(url, 5.0)
+        except Exception:
+            return {"status": "network_error", "api": "OpenAlex"}
+
+        if status != 200:
+            return {"status": "network_error", "api": "OpenAlex"}
+        try:
+            items = json.loads(body).get("results", [])
+            best_title = ""
+            best_year = None
+            best_sim = 0.0
+            for it in items:
+                cand_title = str(it.get("title") or "")
+                sim = _title_similarity(title, cand_title)
+                if sim > best_sim:
+                    best_sim = sim
+                    best_title = cand_title
+                    best_year = it.get("publication_year")
+            if best_sim >= 0.60:
+                res = {"status": "found", "api": "OpenAlex", "title": best_title, "year": best_year}
+            else:
+                res = {"status": "not_found", "api": "OpenAlex"}
+            cache.set(cache_key, res)
+            return res
+        except Exception:
+            return {"status": "network_error", "api": "OpenAlex"}

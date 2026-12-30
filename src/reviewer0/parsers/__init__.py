@@ -87,10 +87,20 @@ def parse_reference_entry(index: int, raw_text: str, paragraph_index: int | None
     zh_count = sum(1 for ch in clean if "\u4e00" <= ch <= "\u9fff")
     lang: str = "zh" if zh_count >= 4 else "en"
 
-    # Best-effort title guess
+    # Best-effort title guess (skip author initials and standalone "(2024)" year segments)
     body = NUMERIC_REF_KEY_RE.sub("", clean).strip()
-    parts = [p.strip() for p in re.split(r"[.。](?:\s+|$)", body) if p.strip()]
-    title_guess = parts[1] if len(parts) >= 2 else (parts[0] if parts else None)
+    body_no_doi = DOI_RE.sub("", body)
+    body_no_doi = re.sub(r"\bDOI\s*[:：]?\s*$", "", body_no_doi, flags=re.IGNORECASE).strip()
+    # Try segment immediately following "(YYYY)." first (APA / standard style)
+    m_after_year = re.search(r"[（(]\s*(?:19\d{2}|20[0-3]\d)[a-z]?\s*[)）]\s*[.。]?\s*([^.。]+)", body_no_doi)
+    parts = [p.strip() for p in re.split(r"[.。](?:\s+|$)", body_no_doi) if p.strip()]
+    if m_after_year and len(m_after_year.group(1).strip()) >= 6:
+        title_guess: str | None = m_after_year.group(1).strip()
+    else:
+        non_year_parts = [
+            p for p in parts[1:] if not re.match(r"^[（(]?\s*(?:19\d{2}|20[0-3]\d)[a-z]?\s*[)）]?$", p)
+        ]
+        title_guess = non_year_parts[0] if non_year_parts else (parts[0] if parts else None)
     authors = [parts[0]] if parts else []
 
     return ReferenceIR(

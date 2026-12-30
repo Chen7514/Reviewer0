@@ -18,7 +18,7 @@ Read `PROJECT_BLUEPRINT.md` first. It is the canonical source of truth for archi
 ## Current Roadmap Status
 - [x] Phase 0: Folder created (`D:\Reviewer0`), `PROJECT_BLUEPRINT.md` (25 rules, profile-aware, FP-hardened) & `AGENTS.md` finalized.
 - [x] Phase 1: Package scaffold + Parsers + Engine 1 (`MATH-001..007`) + Engine 4 (`STYLE-001..005`) + CLI + 27/27 tests passing.
-- [ ] Phase 2: Engine 2 (`RECON-001..007`) + Engine 3 (`CITE-001..006`) + tests.
+- [x] Phase 2: Engine 2 (`RECON-001..007`) + Engine 3 (`CITE-001..006`) + 45/45 tests passing.
 - [ ] Phase 3: Interactive HTML report + Local Web UI + 50-doc planted-fault benchmark.
 - [ ] Phase 4: Native stdio MCP server + CI matrix + `examples/` + screenshots/GIF.
 - [ ] Phase 5: Bilingual README + PyPI/GitHub/Glama release + community launch.

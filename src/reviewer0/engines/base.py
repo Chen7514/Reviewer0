@@ -60,15 +60,17 @@ def detect_profile(
 
 
 def get_default_engines() -> list[RuleEngine]:
+    from reviewer0.engines.citations import CitationsEngine
     from reviewer0.engines.hygiene import HygieneEngine
     from reviewer0.engines.math_check import MathCheckEngine
+    from reviewer0.engines.reconcile import ReconcileEngine
 
-    engines: list[RuleEngine] = [
+    return [
         MathCheckEngine(),
+        ReconcileEngine(),
+        CitationsEngine(),
         HygieneEngine(),
     ]
-    # Phase 2 engines will plug in here seamlessly once implemented
-    return engines
 
 
 def run_audit(
