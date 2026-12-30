@@ -15,6 +15,8 @@
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 ![Zero API Key](https://img.shields.io/badge/LLM_API_Key-None-brightgreen)
 ![MCP Ready](https://img.shields.io/badge/MCP-stdio_read--only-informational)
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-chen7514-reviewer0-575cfc64/badge.svg)](https://www.tensorblock.co/mcp/servers/github-chen7514-reviewer0-575cfc64)
+
 
 [简体中文](README.md) · [English](README_EN.md) · [架构蓝图](PROJECT_BLUEPRINT.md) · [示例样本](examples/README.md) · [更新日志](CHANGELOG.md)
 
