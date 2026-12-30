@@ -8,6 +8,7 @@
 
 [![PyPI](https://img.shields.io/pypi/v/reviewer0)](https://pypi.org/project/reviewer0/)
 [![CI](https://github.com/Chen7514/Reviewer0/actions/workflows/ci.yml/badge.svg)](https://github.com/Chen7514/Reviewer0/actions/workflows/ci.yml)
+[![Glama MCP](https://glama.ai/mcp/servers/Chen7514/Reviewer0/badges/score.svg)](https://glama.ai/mcp/servers/Chen7514/Reviewer0)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 ![Zero API Key](https://img.shields.io/badge/LLM_API_Key-None-brightgreen)

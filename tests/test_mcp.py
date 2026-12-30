@@ -24,6 +24,8 @@ def test_mcp_initialize_list_tools_and_list_rules() -> None:
     assert init_resp is not None
     assert init_resp["result"]["serverInfo"]["name"] == "reviewer0"
     assert init_resp["result"]["protocolVersion"] == "2024-11-05"
+    assert isinstance(init_resp["result"].get("instructions"), str)
+    assert len(init_resp["result"]["instructions"]) > 40
 
     # Notifications MUST return None (no response)
     assert handle_jsonrpc_message({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
@@ -41,6 +43,9 @@ def test_mcp_initialize_list_tools_and_list_rules() -> None:
     for t in tools:
         assert t["annotations"]["readOnlyHint"] is True
         assert t["annotations"]["destructiveHint"] is False
+        for prop_schema in t["inputSchema"].get("properties", {}).values():
+            assert isinstance(prop_schema.get("description"), str)
+            assert prop_schema["description"].strip()
 
     # Call list_rules
     rules_resp = handle_jsonrpc_message(
@@ -99,19 +104,20 @@ def test_mcp_tool_calls_audit_reconcile_citations_and_errors(tmp_path: Path) -> 
     assert all(f["engine"] == "reconcile" for f in recon_data["findings"])
     assert any(f["rule_id"] == "RECON-005" for f in recon_data["findings"])
 
-    # check_citations
+    # check_citations with lang="zh"
     cite_resp = handle_jsonrpc_message(
         {
             "jsonrpc": "2.0",
             "id": 12,
             "method": "tools/call",
-            "params": {"name": "check_citations", "arguments": {"doc_path": str(docx_path)}},
+            "params": {"name": "check_citations", "arguments": {"doc_path": str(docx_path), "lang": "zh"}},
         }
     )
     assert cite_resp is not None
     cite_data = json.loads(cite_resp["result"]["content"][0]["text"])
     assert all(f["engine"] == "citations" for f in cite_data["findings"])
     assert any(f["rule_id"] == "CITE-001" for f in cite_data["findings"])
+    assert any(any("\u4e00" <= ch <= "\u9fff" for ch in f["title"]) for f in cite_data["findings"])
 
     # Missing file returns isError=True cleanly instead of crashing
     err_resp = handle_jsonrpc_message(

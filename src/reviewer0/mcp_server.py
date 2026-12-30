@@ -22,6 +22,18 @@ SUPPORTED_PROTOCOL_VERSION = "2024-11-05"
 VALID_PROFILES = {"auto", "academic", "business", "general"}
 KNOWN_TOOLS = {"audit_document", "reconcile_table_with_data", "check_citations", "list_rules"}
 
+SERVER_INSTRUCTIONS = (
+    "Reviewer0 is a local-first, deterministic, strictly read-only manuscript and report auditor "
+    "(zero LLM API key, exact Decimal arithmetic, OOXML inspection). "
+    "Use `audit_document` for a complete 4-engine / 25-rule audit returning JSON findings, "
+    "readiness score (0-100), verdict, and an actionable Markdown fix checklist. "
+    "Use `reconcile_table_with_data` when you only need Engine 2 (RECON-001..007) to cross-check "
+    "prose claims and tables against a CSV/TSV/XLSX/JSON source file. "
+    "Use `check_citations` when you only need Engine 3 (CITE-001..006) for Table/Figure cross-references, "
+    "bidirectional bibliography pairing, duplicates, and optional zero-key online DOI/arXiv/OpenAlex verification. "
+    "Use `list_rules` to inspect all 25 rule IDs, severities, and bilingual (EN/ZH) descriptions."
+)
+
 TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "name": "audit_document",
@@ -98,12 +110,13 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "profile": {
                     "type": "string",
                     "enum": ["auto", "academic", "business", "general"],
+                    "description": "Audit rule profile controlling domain-specific checks such as academic three-line tables (default: auto).",
                     "default": "auto",
                 },
                 "lang": {
                     "type": "string",
                     "enum": ["auto", "en", "zh"],
-                    "description": "Output language for diagnostics (auto, en, or zh).",
+                    "description": "Output language for reconciliation diagnostics: 'auto', 'en', or 'zh' (default: auto).",
                     "default": "auto",
                 },
             },
@@ -140,12 +153,13 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "profile": {
                     "type": "string",
                     "enum": ["auto", "academic", "business", "general"],
+                    "description": "Audit rule profile controlling bibliography checks such as missing References enforcement (default: auto).",
                     "default": "auto",
                 },
                 "lang": {
                     "type": "string",
                     "enum": ["auto", "en", "zh"],
-                    "description": "Output language for diagnostics (auto, en, or zh).",
+                    "description": "Output language for citation diagnostics: 'auto', 'en', or 'zh' (default: auto).",
                     "default": "auto",
                 },
             },
@@ -315,6 +329,7 @@ def handle_jsonrpc_message(message: dict[str, Any]) -> dict[str, Any] | None:
                     "name": "reviewer0",
                     "version": __version__,
                 },
+                "instructions": SERVER_INSTRUCTIONS,
             },
         }
 
