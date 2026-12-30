@@ -176,8 +176,8 @@ def render_html(report: AuditReport) -> str:
         else (
             '<div class="empty-state">'
             '<div class="empty-icon">&#10003;</div>'
-            "<h3>Zero deterministic issues detected</h3>"
-            "<p>All active arithmetic, reconciliation, citation, and hygiene checks passed. Ready for Reviewer 2!</p>"
+            '<h3 data-i18n="emptyTitle">Zero deterministic issues detected</h3>'
+            '<p data-i18n="emptyDesc">All active arithmetic, reconciliation, citation, and hygiene checks passed. Ready for Reviewer 2!</p>'
             "</div>"
         )
     )
@@ -624,13 +624,13 @@ footer {{
       <span class="verdict-badge {_verdict_class(report)}" id="verdictBadge" data-verdict="{_esc(report.verdict)}">{_esc(report.verdict)}</span>
       <div class="doc-meta">
         <b data-i18n="metaDoc">Document:</b> {_esc(display_source)}<br />
-        <b data-i18n="metaData">Data Sources:</b> {_esc(data_sources_str)}<br />
+        <b data-i18n="metaData">Data Sources:</b> <span{"" if report.data_paths else ' data-i18n="noneAttached"'}>{_esc(data_sources_str)}</span><br />
         <b data-i18n="metaProfile">Profile:</b> {_esc(report.profile_resolved)} (requested: {_esc(report.profile_requested)}) &middot;
         <b data-i18n="metaLang">Language:</b> {_esc(report.language_hint)} &middot;
-        <b data-i18n="metaParsed">Parsed:</b> {report.summary.get('paragraphs', 0)} paragraphs,
-        {report.summary.get('tables', 0)} tables,
-        {report.summary.get('figures', 0)} figures,
-        {report.summary.get('references', 0)} refs
+        <b data-i18n="metaParsed">Parsed:</b> {report.summary.get('paragraphs', 0)} <span data-i18n="unitPara">paragraphs</span>,
+        {report.summary.get('tables', 0)} <span data-i18n="unitTbl">tables</span>,
+        {report.summary.get('figures', 0)} <span data-i18n="unitFig">figures</span>,
+        {report.summary.get('references', 0)} <span data-i18n="unitRef">refs</span>
       </div>
       <div class="stats-grid">
         <div class="stat-card st-crit" data-stat-sev="CRITICAL" title="Filter Critical"><div class="st-val">{report.critical_count}</div><div class="st-lbl" data-i18n="sevCritical">Critical</div></div>
@@ -755,6 +755,13 @@ footer {{
       metaProfile: 'Profile:',
       metaLang: 'Language:',
       metaParsed: 'Parsed:',
+      noneAttached: 'None attached',
+      unitPara: 'paragraphs',
+      unitTbl: 'tables',
+      unitFig: 'figures',
+      unitRef: 'refs',
+      emptyTitle: 'Zero deterministic issues detected',
+      emptyDesc: 'All active arithmetic, reconciliation, citation, and hygiene checks passed. Ready for Reviewer 2!',
       footerPrefix: 'Generated locally by Reviewer0',
       footerSuffix: '100% deterministic · Zero API keys · No document data uploaded.',
       sevCritical: 'Critical',
@@ -788,6 +795,13 @@ footer {{
       metaProfile: '审阅模式：',
       metaLang: '语言：',
       metaParsed: '解析统计：',
+      noneAttached: '未附加',
+      unitPara: '段',
+      unitTbl: '表',
+      unitFig: '图',
+      unitRef: '篇文献',
+      emptyTitle: '未发现确定性问题',
+      emptyDesc: '所有启用的算术、三方核对、引文与排版规范检查均已通过，可以提交给审稿人 2 号！',
       footerPrefix: '由 Reviewer0 本地生成',
       footerSuffix: '100% 确定性 · 零 API Key · 文稿数据不出本机。',
       sevCritical: '致命',

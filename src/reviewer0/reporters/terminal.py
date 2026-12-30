@@ -92,10 +92,11 @@ def render_terminal(report: AuditReport, *, color: bool = False, lang: str | Non
         else:
             sev_tag = paint(sev_tag, "36")
 
-        lines.append(f"{idx:>2}. {sev_tag} {f.rule_id} — {f.title}")
+        t_en, m_en, s_en = localize_finding(f, "en")
+        lines.append(f"{idx:>2}. {sev_tag} {f.rule_id} — {t_en}")
         lines.append(f"    Where : {f.location.format_short()}")
-        lines.append(f"    Detail: {f.message}")
-        if f.suggestion:
-            lines.append(f"    Fix   : {f.suggestion}")
+        lines.append(f"    Detail: {m_en}")
+        if s_en:
+            lines.append(f"    Fix   : {s_en}")
 
     return "\n".join(lines)

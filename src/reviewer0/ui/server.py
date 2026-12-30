@@ -303,6 +303,22 @@ iframe#reportFrame {{
   var lastHtml = '';
   var lastMd = '';
   var lastDocName = 'report';
+  var lastReportMeta = null;
+
+  var VERDICT_ZH_MAP = {{
+    'REJECTED BY REVIEWER 0': '审稿人 0 号拒稿',
+    'MAJOR REVISION': '建议大修',
+    'MINOR REVISION': '建议小修',
+    'READY FOR REVIEWER 2': '通过初审，可交审稿人 2 号'
+  }};
+  function renderReportSummaryBar() {{
+    if (!lastReportMeta) return;
+    var isZh = uiLang === 'zh';
+    var v = isZh ? (VERDICT_ZH_MAP[lastReportMeta.verdict] || lastReportMeta.verdict) : lastReportMeta.verdict;
+    document.getElementById('reportSummary').textContent = isZh
+      ? v + ' — 评分 ' + lastReportMeta.score + '/100（共 ' + lastReportMeta.total + ' 处问题）'
+      : v + ' — Score ' + lastReportMeta.score + '/100 (' + lastReportMeta.total + ' findings)';
+  }}
 
   var docDrop = document.getElementById('docDrop');
   var dataDrop = document.getElementById('dataDrop');
@@ -393,7 +409,7 @@ iframe#reportFrame {{
     if (!docFile) return;
     runBtn.disabled = true;
     statusMsg.className = 'status-msg';
-    statusMsg.textContent = 'Running deterministic audit locally...';
+    statusMsg.textContent = uiLang === 'zh' ? '正在本地执行确定性审阅...' : 'Running deterministic audit locally...';
     try {{
       var docB64 = await fileToBase64(docFile);
       var dataPayload = [];
@@ -418,13 +434,14 @@ iframe#reportFrame {{
       lastHtml = res.html;
       lastMd = res.markdown;
       lastDocName = docFile.name.replace(/\\.[^.]+$/, '');
-      document.getElementById('reportSummary').textContent =
-        res.report.verdict + ' — Score ' + res.report.readiness_score + '/100 (' +
-        res.report.counts.total + ' findings)';
+      lastReportMeta = {{ verdict: res.report.verdict, score: res.report.readiness_score, total: res.report.counts.total }};
+      renderReportSummaryBar();
       document.getElementById('reportFrame').srcdoc = lastHtml;
       document.getElementById('reportWrap').style.display = 'block';
       statusMsg.className = 'status-msg status-ok';
-      statusMsg.textContent = 'Audit completed locally in ' + res.elapsed_ms + ' ms.';
+      statusMsg.textContent = uiLang === 'zh'
+        ? '本地审阅完成，耗时 ' + res.elapsed_ms + ' ms。'
+        : 'Audit completed locally in ' + res.elapsed_ms + ' ms.';
     }} catch (err) {{
       statusMsg.className = 'status-msg status-err';
       statusMsg.textContent = 'Error: ' + err.message;
@@ -456,7 +473,7 @@ iframe#reportFrame {{
     var demoBtn = document.getElementById('demoBtn');
     demoBtn.disabled = true;
     statusMsg.className = 'status-msg';
-    statusMsg.textContent = 'Running built-in sample audit locally...';
+    statusMsg.textContent = uiLang === 'zh' ? '正在本地运行内置示例审阅...' : 'Running built-in sample audit locally...';
     try {{
       var resp = await fetch('/api/demo', {{
         method: 'POST',
@@ -482,13 +499,14 @@ iframe#reportFrame {{
       lastHtml = res.html;
       lastMd = res.markdown;
       lastDocName = 'sample_report';
-      document.getElementById('reportSummary').textContent =
-        res.report.verdict + ' — Score ' + res.report.readiness_score + '/100 (' +
-        res.report.counts.total + ' findings)';
+      lastReportMeta = {{ verdict: res.report.verdict, score: res.report.readiness_score, total: res.report.counts.total }};
+      renderReportSummaryBar();
       document.getElementById('reportFrame').srcdoc = lastHtml;
       document.getElementById('reportWrap').style.display = 'block';
       statusMsg.className = 'status-msg status-ok';
-      statusMsg.textContent = 'Built-in demo audited locally in ' + res.elapsed_ms + ' ms.';
+      statusMsg.textContent = uiLang === 'zh'
+        ? '内置示例本地审阅完成，耗时 ' + res.elapsed_ms + ' ms。'
+        : 'Built-in demo audited locally in ' + res.elapsed_ms + ' ms.';
     }} catch (err) {{
       statusMsg.className = 'status-msg status-err';
       statusMsg.textContent = 'Error: ' + err.message;
@@ -527,6 +545,7 @@ iframe#reportFrame {{
     document.getElementById('runBtn').textContent = isZh ? '开始本地体检' : 'Run Reviewer0 Audit';
     document.getElementById('downloadHtmlBtn').textContent = isZh ? '下载 HTML 报告' : 'Download HTML Report';
     document.getElementById('downloadMdBtn').textContent = isZh ? '下载 Markdown 清单' : 'Download Markdown Checklist';
+    renderReportSummaryBar();
     var frame = document.getElementById('reportFrame');
     if (frame && frame.contentWindow) {{
       try {{

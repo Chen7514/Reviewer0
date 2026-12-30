@@ -292,3 +292,50 @@ See [1].
     assert len(cite004) == 1
     assert cite004[0].severity == Severity.INFO
     assert "offline" in cite004[0].title.lower()
+
+
+def test_cite001_range_refs_tables_and_figures() -> None:
+    md = """# Results
+
+As illustrated in Figures 1–3 and Tables 1-2, performance is stable.
+
+Table 1: First table.
+| A | B |
+| --- | --- |
+| 1 | 2 |
+
+Table 2: Second table.
+| A | B |
+| --- | --- |
+| 3 | 4 |
+
+Figure 1: Plot A.
+
+Figure 2: Plot B.
+
+Figure 3: Plot C.
+"""
+    findings = [f for f in _run_cite(md) if f.rule_id in {"CITE-001", "CITE-002"}]
+    assert findings == []
+
+
+def test_cite003_unicode_compound_surnames_year_suffix_and_cite006_no_collision() -> None:
+    md = """# Literature
+
+We use block bootstrap (Künsch, 1989) and meta-labeling (López de Prado, 2018).
+See also Bell et al. (2026a, b), Sarkar (2024), Sarkar and Vafa (2024), and Kakhbod and Li (2025a, 2025b).
+
+## References
+
+Bell et al. (2026a) Sebastian Bell, Ali Kakhbod, Martin Lettau, and Abdolreza Nazemi. Glass box machine learning and corporate bond returns. Working Paper, 2026a.
+Bell et al. (2026b) Sebastian Bell, Ali Kakhbod, Martin Lettau, and Abdolreza Nazemi. AlphaGlass: Interpretable characteristic-based portfolios. Working Paper, 2026b.
+Kakhbod and Li (2025a) Ali Kakhbod and Peiyao Li. NoLBERT: A no lookahead language model. arXiv preprint, 2025a.
+Kakhbod and Li (2025b) Ali Kakhbod and Peiyao Li. NoLBERT for empirical research. SSRN Working Paper, 2025b.
+Künsch (1989) Hans R. Künsch. The jackknife and the bootstrap for general stationary observations. Annals of Statistics, 17(3):1217–1241, 1989.
+López de Prado (2018) Marcos López de Prado. Advances in Financial Machine Learning. Wiley, 2018.
+Sarkar (2024) Suproteem Sarkar. StoriesLM: A family of language models with time-indexed training data. SSRN Working Paper, 2024.
+Sarkar and Vafa (2024) Suproteem Sarkar and Keyon Vafa. Lookahead bias in pretrained language models. SSRN Working Paper, 2024.
+"""
+    findings = _run_cite(md)
+    assert [f for f in findings if f.rule_id == "CITE-003"] == []
+    assert [f for f in findings if f.rule_id == "CITE-006"] == []

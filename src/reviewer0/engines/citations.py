@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import http.client
 import json
 import os
 import re
 import sqlite3
 import threading
+import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -19,22 +22,24 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+from reviewer0 import __version__
 from reviewer0.engines.base import AuditContext
 from reviewer0.models import DocumentIR, Finding, Location, ParagraphIR, ReferenceIR, Severity
 from reviewer0.parsers import is_references_heading
 
-# Cross-reference extraction patterns (EN + ZH, supports appendix prefixes like A1)
+# Cross-reference extraction patterns (EN + ZH, supports appendix prefixes like A1 and ranges like 1–3)
 TABLE_BODY_REF_RE = re.compile(
-    r"(?:\b(?:Tables?|Tabs?\.)\s*(?P<en>[A-Z]?\d+(?:\.\d+)?(?:\s*(?:,|and|&)\s*[A-Z]?\d+(?:\.\d+)?)*)\b)"
-    r"|(?:表\s*(?P<zh>[A-Z]?\d+(?:[-.]\d+)?))",
+    r"(?:\b(?:Tables?|Tabs?\.)\s*(?P<en>[A-Z]?\d+(?:\.\d+)?(?:\s*(?:[-–—]|,|and|&)\s*[A-Z]?\d+(?:\.\d+)?)*)\b)"
+    r"|(?:表\s*(?P<zh>[A-Z]?\d+(?:[-.]\d+)?(?:\s*[–—]\s*[A-Z]?\d+(?:[-.]\d+)?)?))",
     re.IGNORECASE,
 )
 FIG_BODY_REF_RE = re.compile(
-    r"(?:\b(?:Figures?|Figs?\.)\s*(?P<en>[A-Z]?\d+(?:\.\d+)?(?:\s*(?:,|and|&)\s*[A-Z]?\d+(?:\.\d+)?)*)\b)"
-    r"|(?:图\s*(?P<zh>[A-Z]?\d+(?:[-.]\d+)?))",
+    r"(?:\b(?:Figures?|Figs?\.)\s*(?P<en>[A-Z]?\d+(?:\.\d+)?(?:\s*(?:[-–—]|,|and|&)\s*[A-Z]?\d+(?:\.\d+)?)*)\b)"
+    r"|(?:图\s*(?P<zh>[A-Z]?\d+(?:[-.]\d+)?(?:\s*[–—]\s*[A-Z]?\d+(?:[-.]\d+)?)?))",
     re.IGNORECASE,
 )
 FLOAT_ID_TOKEN_RE = re.compile(r"[A-Z]?\d+(?:[-.]\d+)?", re.IGNORECASE)
+_FLOAT_RANGE_RE = re.compile(r"^(\d+)\s*[-–—]\s*(\d+)$")
 
 # Masking before citation scanning
 INLINE_CODE_RE = re.compile(r"`[^`]+`")
@@ -46,30 +51,39 @@ NUMERIC_CITE_RE = re.compile(
     r"(?<![A-Za-z0-9_)\]])\[\s*(\d{1,3}(?:\s*[-–—]\s*\d{1,3})?(?:\s*[,，;；]\s*\d{1,3}(?:\s*[-–—]\s*\d{1,3})?)*)\s*\]"
 )
 
+# Latin-Extended & compound surname building blocks (supports Künsch, López de Prado, Di Maggio, van der Vaart)
+_UPPER_LATIN = r"A-Z\u00c0-\u00d6\u00d8-\u00de"
+_WORD_LATIN = r"A-Za-z\u00c0-\u024f'\-"
+_SURNAME_PARTICLE = r"(?:(?:de|da|di|du|del|della|van|von|la|le|der|den|dos|das|ter)\s+)"
+_SURNAME_PAT = rf"[{_UPPER_LATIN}][{_WORD_LATIN}]+(?:\s+{_SURNAME_PARTICLE}+[{_UPPER_LATIN}][{_WORD_LATIN}]+)?"
+_YEAR_SPEC_PAT = r"(?:19\d{2}|20[0-3]\d)[a-z]?(?:\s*[,，]\s*(?:(?:19\d{2}|20[0-3]\d)[a-z]?|[a-z](?![A-Za-z])))*"
+
 # Author-Year parenthetical & narrative citations (EN + ZH, supports ASCII () and full-width （）)
 EN_PAREN_CITE_RE = re.compile(
-    r"[(\uff08]([^()\uff08\uff09\n]{3,140}?(?:19\d{2}|20[0-3]\d)[a-z]?[^()\uff08\uff09\n]{0,40})[)\uff09]"
+    r"[(\uff08]([^()\uff08\uff09\n]{3,200}?(?:19\d{2}|20[0-3]\d)[a-z]?[^()\uff08\uff09\n]{0,60})[)\uff09]"
 )
 EN_AUTHOR_YEAR_ITEM_RE = re.compile(
     r"(?:^|[;；]\s*)(?:(?:see(?:\s+also)?|also\s+see|e\.g\.|cf\.)\s+|(?:另见|参见|详见|见|如|例如|参考|引自)\s*)?"
-    r"([A-Z][A-Za-z'\-]+)"
-    r"(?:\s*(?:et\s+al\.?|等|(?:[、,]\s*[A-Z][A-Za-z'\-]+\s*)*(?:&|and|与|和)\s*[A-Z][A-Za-z'\-]+))?"
-    r"[,，]?\s*(19\d{2}|20[0-3]\d)[a-z]?"
+    rf"(?P<first>{_SURNAME_PAT})"
+    rf"(?:\s+(?P<etal>et\s+al\.?|等)|\s*(?:&|and|与|和)\s*(?P<second>{_SURNAME_PAT})"
+    rf"|(?:[、,]\s*{_SURNAME_PAT}\s*)+(?:&|and|与|和)\s*{_SURNAME_PAT})?"
+    rf"[,，]?\s*(?P<years>{_YEAR_SPEC_PAT})"
 )
 EN_NARRATIVE_CITE_RE = re.compile(
-    r"\b([A-Z][A-Za-z'\-]{2,})"
-    r"(?:\s*(?:et\s+al\.?|等|(?:[、,]\s*[A-Z][A-Za-z'\-]+\s*)*(?:&|and|与|和)\s*[A-Z][A-Za-z'\-]+))?"
-    r"\s*[(\uff08]\s*(19\d{2}|20[0-3]\d)[a-z]?\s*[)\uff09]"
+    rf"(?<![{_WORD_LATIN}])(?P<first>{_SURNAME_PAT})"
+    rf"(?:\s+(?P<etal>et\s+al\.?|等)|\s*(?:&|and|与|和)\s*(?P<second>{_SURNAME_PAT})"
+    rf"|(?:[、,]\s*{_SURNAME_PAT}\s*)+(?:&|and|与|和)\s*{_SURNAME_PAT})?"
+    rf"\s*[(\uff08]\s*(?P<years>{_YEAR_SPEC_PAT})\s*[)\uff09]"
 )
 ZH_PAREN_CITE_RE = re.compile(
-    r"[（(]\s*([^（）()\n]{3,120}?(?:19\d{2}|20[0-3]\d)[a-z]?[^（）()\n]{0,30})\s*[)）]"
+    r"[（(]\s*([^（）()\n]{3,160}?(?:19\d{2}|20[0-3]\d)[a-z]?[^（）()\n]{0,40})\s*[)）]"
 )
 ZH_PAREN_ITEM_RE = re.compile(
     r"(?:^|[;；]\s*)(?:(?:另见|参见|详见|见|如|例如|参考|引自)\s*)?"
-    r"([\u4e00-\u9fff]{2,4}?)(?:等|[和与、][\u4e00-\u9fff]{2,4})?\s*[,，]\s*(19\d{2}|20[0-3]\d)[a-z]?"
+    rf"(?P<first>[\u4e00-\u9fff]{{2,4}}?)(?P<etal>等|[和与、][\u4e00-\u9fff]{{2,4}})?\s*[,，]\s*(?P<years>{_YEAR_SPEC_PAT})"
 )
 ZH_NARRATIVE_CITE_RE = re.compile(
-    r"([\u4e00-\u9fff]{2,6}?)(?:等|[和与][\u4e00-\u9fff]{2,4})?\s*[（(]\s*(19\d{2}|20[0-3]\d)[a-z]?\s*[)）]"
+    rf"(?P<first>[\u4e00-\u9fff]{{2,6}}?)(?P<etal>等|[和与][\u4e00-\u9fff]{{2,4}})?\s*[（(]\s*(?P<years>{_YEAR_SPEC_PAT})\s*[)）]"
 )
 ZH_LEAD_PREFIX_RE = re.compile(
     r"^(?:基于|根据|参考|借鉴|按照|沿用|遵循|采用|结合|正如|如同|随着|关于|针对|对于|类似|通过|利用|使用|以及|包括|其中|例如|比如|对比|相比|参照|依照|依据|学者|文献|论文|研究)"
@@ -88,22 +102,76 @@ STOP_AUTHOR_WORDS = {
 HttpFetcher = Callable[[str, float], tuple[int, str]]
 
 
+def _fold_ascii(text: str) -> str:
+    return "".join(
+        ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch)
+    ).lower()
+
+
+def _expand_float_ids(raw_ids: str) -> list[str]:
+    results: list[str] = []
+    for part in re.split(r"\s*(?:,|and|&)\s*", raw_ids, flags=re.IGNORECASE):
+        part = part.strip()
+        if not part:
+            continue
+        m_rng = _FLOAT_RANGE_RE.match(part)
+        if m_rng:
+            lo, hi = int(m_rng.group(1)), int(m_rng.group(2))
+            if 1 <= lo <= hi and (hi - lo) <= 15:
+                results.extend(str(k) for k in range(lo, hi + 1))
+                continue
+        results.extend(tok.upper() for tok in FLOAT_ID_TOKEN_RE.findall(part))
+    return results
+
+
+def _expand_year_specs(spec: str) -> list[tuple[int, str | None]]:
+    out: list[tuple[int, str | None]] = []
+    last_year: int | None = None
+    for part in re.split(r"\s*[,，]\s*", spec.strip()):
+        part = part.strip()
+        if not part:
+            continue
+        m_full = re.match(r"^(19\d{2}|20[0-3]\d)([a-z])?$", part)
+        if m_full:
+            last_year = int(m_full.group(1))
+            out.append((last_year, m_full.group(2)))
+        elif last_year is not None and re.match(r"^[a-z]$", part):
+            out.append((last_year, part))
+    return out
+
+
 def _default_http_fetch(url: str, timeout: float = 5.0) -> tuple[int, str]:
     req = urllib.request.Request(
         url,
         headers={
-            "User-Agent": "Reviewer0/0.1.0 (local deterministic manuscript auditor)",
+            "User-Agent": f"Reviewer0/{__version__} (local deterministic manuscript auditor)",
             "Accept": "application/json, application/xml, text/xml, */*",
+            "Connection": "close",
         },
     )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            status = getattr(resp, "status", 200)
-            body = resp.read().decode("utf-8", errors="replace")
-            return (int(status), body)
-    except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", errors="replace") if exc.fp else ""
-        return (int(exc.code), body)
+    last_exc: Exception | None = None
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                status = getattr(resp, "status", 200)
+                body = resp.read().decode("utf-8", errors="replace")
+                return (int(status), body)
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", errors="replace") if exc.fp else ""
+            return (int(exc.code), body)
+        except (
+            http.client.IncompleteRead,
+            http.client.RemoteDisconnected,
+            urllib.error.URLError,
+            TimeoutError,
+            ConnectionResetError,
+        ) as exc:
+            last_exc = exc
+            if attempt == 0:
+                time.sleep(0.3)
+    if last_exc is not None:
+        raise last_exc
+    raise RuntimeError("HTTP fetch failed")
 
 
 def _norm_title_tokens(title: str) -> set[str]:
@@ -308,8 +376,7 @@ class CitationsEngine:
 
             for m in TABLE_BODY_REF_RE.finditer(clean):
                 raw_ids = m.group("en") or m.group("zh") or ""
-                for tok in FLOAT_ID_TOKEN_RE.findall(raw_ids):
-                    tid = tok.upper()
+                for tid in _expand_float_ids(raw_ids):
                     referenced_tables.add(tid)
                     if tid not in declared_table_set and ("table", tid) not in reported_dangling:
                         reported_dangling.add(("table", tid))
@@ -339,8 +406,7 @@ class CitationsEngine:
 
             for m in FIG_BODY_REF_RE.finditer(clean):
                 raw_ids = m.group("en") or m.group("zh") or ""
-                for tok in FLOAT_ID_TOKEN_RE.findall(raw_ids):
-                    fid = tok.upper()
+                for fid in _expand_float_ids(raw_ids):
                     referenced_figs.add(fid)
                     if fid not in declared_fig_set and ("figure", fid) not in reported_dangling:
                         reported_dangling.add(("figure", fid))
@@ -448,7 +514,37 @@ class CitationsEngine:
         body_paras = self._body_paragraphs(doc)
 
         cited_numeric: dict[str, int] = {}
-        cited_author_year: dict[tuple[str, int], tuple[int, str]] = {}
+        cited_author_year: dict[tuple[str, str | None, bool, int, str | None], tuple[int, str]] = {}
+
+        def _record_ay(
+            first_raw: str,
+            second_raw: str | None,
+            is_etal: bool,
+            years_raw: str,
+            p_idx: int,
+            *,
+            is_zh: bool = False,
+        ) -> None:
+            first_clean = self._clean_zh_narrative_author(first_raw) if is_zh else first_raw.strip()
+            if is_zh:
+                if len(first_clean) < 2:
+                    return
+                first_key = first_clean
+                second_key = second_raw.strip() if second_raw else None
+            else:
+                first_key = _fold_ascii(first_clean)
+                if first_key in STOP_AUTHOR_WORDS or len(first_key) < 2:
+                    return
+                second_key = _fold_ascii(second_raw) if second_raw else None
+            for yr, sfx in _expand_year_specs(years_raw):
+                disp_sfx = sfx or ""
+                if is_etal:
+                    disp = f"{first_clean} et al. ({yr}{disp_sfx})" if not is_zh else f"{first_clean}等 ({yr}{disp_sfx})"
+                elif second_raw:
+                    disp = f"{first_clean} & {second_raw} ({yr}{disp_sfx})"
+                else:
+                    disp = f"{first_clean} ({yr}{disp_sfx})"
+                cited_author_year.setdefault((first_key, second_key, is_etal, yr, sfx), (p_idx, disp))
 
         for p in body_paras:
             clean = _mask_citation_noise(p.text)
@@ -460,30 +556,44 @@ class CitationsEngine:
             for m in EN_PAREN_CITE_RE.finditer(clean):
                 inner = m.group(1)
                 for item in EN_AUTHOR_YEAR_ITEM_RE.finditer(inner):
-                    surname = item.group(1).lower()
-                    year = int(item.group(2))
-                    if surname not in STOP_AUTHOR_WORDS:
-                        cited_author_year.setdefault((surname, year), (p.index, f"{item.group(1)} ({year})"))
+                    _record_ay(
+                        item.group("first"),
+                        item.group("second"),
+                        bool(item.group("etal")),
+                        item.group("years"),
+                        p.index,
+                    )
 
             for m in EN_NARRATIVE_CITE_RE.finditer(clean):
-                surname = m.group(1).lower()
-                year = int(item_y := m.group(2))
-                if surname not in STOP_AUTHOR_WORDS:
-                    cited_author_year.setdefault((surname, year), (p.index, f"{m.group(1)} ({item_y})"))
+                _record_ay(
+                    m.group("first"),
+                    m.group("second"),
+                    bool(m.group("etal")),
+                    m.group("years"),
+                    p.index,
+                )
 
             for m in ZH_PAREN_CITE_RE.finditer(clean):
                 inner = m.group(1)
                 for item in ZH_PAREN_ITEM_RE.finditer(inner):
-                    author = item.group(1)
-                    year = int(item.group(2))
-                    cited_author_year.setdefault((author, year), (p.index, f"{author} ({year})"))
+                    _record_ay(
+                        item.group("first"),
+                        None,
+                        bool(item.group("etal")),
+                        item.group("years"),
+                        p.index,
+                        is_zh=True,
+                    )
 
             for m in ZH_NARRATIVE_CITE_RE.finditer(clean):
-                author = self._clean_zh_narrative_author(m.group(1))
-                if len(author) < 2:
-                    continue
-                year = int(m.group(2))
-                cited_author_year.setdefault((author, year), (p.index, f"{author} ({year})"))
+                _record_ay(
+                    m.group("first"),
+                    None,
+                    bool(m.group("etal")),
+                    m.group("years"),
+                    p.index,
+                    is_zh=True,
+                )
 
         if not refs:
             if ctx.profile == "academic" and (len(cited_numeric) + len(cited_author_year) >= 2):
@@ -532,8 +642,11 @@ class CitationsEngine:
                     )
                 )
 
-        for (author_key, year), (p_idx, display) in cited_author_year.items():
-            matched_ref = self._match_author_year_ref(author_key, year, refs)
+        for (author_key, second_author, is_etal, year, year_suffix), (p_idx, display) in cited_author_year.items():
+            matched_ref = self._match_author_year_ref(
+                author_key, year, refs,
+                second_author=second_author, is_etal=is_etal, year_suffix=year_suffix,
+            )
             if matched_ref is not None:
                 matched_ref_indices.add(matched_ref.index)
             else:
@@ -586,36 +699,80 @@ class CitationsEngine:
         author_key: str,
         year: int,
         refs: list[ReferenceIR],
+        *,
+        second_author: str | None = None,
+        is_etal: bool = False,
+        year_suffix: str | None = None,
     ) -> ReferenceIR | None:
         is_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in author_key)
         same_year_refs = [ref for ref in refs if ref.year == year]
         if not same_year_refs:
             return None
 
-        # Pass 1: Prioritize first-author match so e.g. Kelly & Xiu (2023) doesn't bind to Jiang, Kelly & Xiu (2023)
-        if is_cjk:
-            for ref in same_year_refs:
+        if year_suffix is not None:
+            same_year_refs = [
+                ref for ref in same_year_refs if ref.year_suffix is None or ref.year_suffix == year_suffix
+            ]
+            if not same_year_refs:
+                return None
+
+        best_ref: ReferenceIR | None = None
+        best_score = -1
+
+        fa_pat = None if is_cjk else re.compile(rf"^{re.escape(author_key)}(?:[^a-z]|$)")
+        co_pat = None if is_cjk else re.compile(rf"(?<![a-z]){re.escape(author_key)}(?![a-z])")
+
+        for ref in same_year_refs:
+            score = 0
+            if year_suffix is not None and ref.year_suffix == year_suffix:
+                score += 10
+
+            body_raw = re.sub(r"^\s*(?:\[\d+\]|\d+\.)\s*", "", ref.raw_text)
+            lead_raw = body_raw[:140]
+            lead_fold = lead_raw if is_cjk else _fold_ascii(lead_raw)
+
+            matched_author = False
+            if is_cjk:
                 m_fa = ZH_FIRST_AUTHOR_RE.match(ref.raw_text)
                 if m_fa and (m_fa.group(1) == author_key or author_key.endswith(m_fa.group(1))):
-                    return ref
-        else:
-            fa_pat = re.compile(rf"^{re.escape(author_key)}(?:[^a-z]|$)")
-            for ref in same_year_refs:
-                body_low = re.sub(r"^\s*(?:\[\d+\]|\d+\.)\s*", "", ref.raw_text).lower()
-                if fa_pat.match(body_low):
-                    return ref
+                    score += 6
+                    matched_author = True
+                elif author_key in lead_raw:
+                    score += 2
+                    matched_author = True
+            else:
+                if fa_pat and fa_pat.match(lead_fold):
+                    score += 6
+                    matched_author = True
+                elif co_pat and co_pat.search(lead_fold):
+                    score += 2
+                    matched_author = True
 
-        # Pass 2: Fallback co-author match in leading author/metadata window
-        if is_cjk:
-            for ref in same_year_refs:
-                if author_key in ref.raw_text[:120]:
-                    return ref
-        else:
-            co_pat = re.compile(rf"(?<![a-z]){re.escape(author_key)}(?![a-z])")
-            for ref in same_year_refs:
-                if co_pat.search(ref.raw_text[:120].lower()):
-                    return ref
-        return None
+            if not matched_author:
+                continue
+
+            if second_author is not None:
+                if is_cjk:
+                    score += 4 if second_author in lead_raw else -2
+                else:
+                    sec_pat = re.compile(rf"(?<![a-z]){re.escape(second_author)}(?![a-z])")
+                    score += 4 if sec_pat.search(lead_fold) else -2
+
+            # Cardinality hint on leading author/label block
+            author_block = lead_raw.split(".")[0][:120]
+            looks_etal = bool(re.search(r"\bet\s+al\b", lead_raw[:80], re.IGNORECASE))
+            has_conj = bool(re.search(r"(?:\band\b|&)", author_block, re.IGNORECASE))
+            looks_multi = looks_etal or (has_conj and author_block.count(",") >= 1)
+            looks_single = (not looks_etal) and (not has_conj)
+
+            if (is_etal and looks_multi) or (not is_etal and second_author is None and looks_single):
+                score += 3
+
+            if score > best_score:
+                best_score = score
+                best_ref = ref
+
+        return best_ref
 
     def _check_bibliography_hygiene(self, ctx: AuditContext) -> list[Finding]:
         """CITE-005: Reference hygiene checks + EN/ZH & recent-5-year composition summary."""
@@ -836,6 +993,7 @@ class CitationsEngine:
                                 ),
                                 location=loc,
                                 evidence={
+                                    "reference_index": ref.index + 1,
                                     "doi": ref.doi,
                                     "draft_title": ref.title_guess,
                                     "resolved_title": remote_title,
@@ -858,6 +1016,7 @@ class CitationsEngine:
                             ),
                             location=loc,
                             evidence={
+                                "reference_index": ref.index + 1,
                                 "draft_year": ref.year,
                                 "resolved_year": remote_year,
                                 "resolved_title": remote_title,

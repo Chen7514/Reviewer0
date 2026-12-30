@@ -350,14 +350,28 @@ def parse_docx(path: str | Path) -> DocumentIR:
                     if is_table_note(clean_text) or clean_text.startswith("*"):
                         existing = last_table_waiting_note.note or ""
                         last_table_waiting_note.note = (existing + "\n" + clean_text).strip()
+                    elif (
+                        last_table_waiting_note.table_id is None
+                        and match_table_caption(clean_text) is not None
+                    ):
+                        last_table_waiting_note.table_id = match_table_caption(clean_text)
+                        last_table_waiting_note.caption = clean_text
+                        last_table_waiting_note = None
+                        p_idx += 1
+                        continue
                     else:
                         last_table_waiting_note = None
 
-                # Detect captions
+                # Detect captions (also support bottom-captioned tables)
                 if clean_text:
                     cap_tid = match_table_caption(clean_text)
                     if cap_tid is not None:
-                        pending_table_caption = (cap_tid, clean_text)
+                        if last_table_waiting_note is not None and last_table_waiting_note.table_id is None:
+                            last_table_waiting_note.table_id = cap_tid
+                            last_table_waiting_note.caption = clean_text
+                            last_table_waiting_note = None
+                        else:
+                            pending_table_caption = (cap_tid, clean_text)
                     else:
                         cap_fid = match_figure_caption(clean_text)
                         if cap_fid is not None:

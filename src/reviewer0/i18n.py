@@ -40,7 +40,7 @@ def resolve_output_lang(language_hint: str, requested_lang: str | None = None) -
 def localize_finding(f: Finding, lang: str) -> tuple[str, str, str]:
     """Return localized (title, message, suggestion) for a finding (idempotent)."""
     if lang != "zh":
-        return (f.title, f.message, f.suggestion)
+        return f.i18n_en if f.i18n_en is not None else (f.title, f.message, f.suggestion)
     if any("\u4e00" <= ch <= "\u9fff" for ch in f.title):
         return (f.title, f.message, f.suggestion)
 

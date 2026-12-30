@@ -88,11 +88,22 @@ def parse_markdown_text(raw: str, *, source_path: str = "<memory>.md") -> Docume
                 existing = last_table_waiting_note.note or ""
                 last_table_waiting_note.note = (existing + "\n" + text).strip()
             else:
+                cap_tid_check = match_table_caption(text)
+                if cap_tid_check is not None and last_table_waiting_note.table_id is None:
+                    last_table_waiting_note.table_id = cap_tid_check
+                    last_table_waiting_note.caption = text
+                    last_table_waiting_note = None
+                    return
                 last_table_waiting_note = None
 
         cap_tid = match_table_caption(text)
         if cap_tid is not None:
-            pending_table_caption = (cap_tid, text)
+            if last_table_waiting_note is not None and last_table_waiting_note.table_id is None:
+                last_table_waiting_note.table_id = cap_tid
+                last_table_waiting_note.caption = text
+                last_table_waiting_note = None
+            else:
+                pending_table_caption = (cap_tid, text)
         else:
             cap_fid = match_figure_caption(text)
             if cap_fid is not None:

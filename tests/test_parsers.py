@@ -228,3 +228,68 @@ def test_docx_ignores_instr_text_field_codes_and_long_captions(tmp_path: Path) -
     )
     assert len(long_cap) > 120
     assert match_table_caption(long_cap) == "1"
+
+
+def test_multi_sentence_academic_captions_and_prose_guards() -> None:
+    from reviewer0.parsers import match_figure_caption, match_table_caption
+
+    cap_multi = (
+        "Table 2: Test performance of the tuned models. Pooled AUC with 95% week-block bootstrap interval; "
+        "Acc. = directional accuracy (%); LL = log loss; Gap = mean in-sample minus mean per-quarter test AUC. "
+        "All numbers are averaged across 16 development quarters."
+    )
+    assert len(cap_multi) > 240
+    assert match_table_caption(cap_multi) == "2"
+
+    fig_multi = (
+        "Figure 4: (a) In-sample vs. test AUC (means over the 16 development quarters): the horizontal "
+        "distance to the diagonal is overfitting. (b) Validation AUC of the hyperparameters selected by Optuna."
+    )
+    assert match_figure_caption(fig_multi) == "4"
+
+    # Prose sentences mentioning Table/Figure without separator must still be rejected
+    assert match_table_caption("Table 1 lists every learner, the loss it minimises, and its hyperparameters.") is None
+    assert match_table_caption("Table 2 and Figure 2 report results for the tuned models.") is None
+    assert match_figure_caption("Figure 6 varies the rolling training window from 3 months to 4 years.") is None
+
+
+def test_bottom_captioned_table_markdown() -> None:
+    md = """# Results
+
+See Table 1 for details.
+
+| Metric | Value |
+| --- | --- |
+| Accuracy | 0.91 |
+
+Table 1: Bottom-captioned model metrics.
+"""
+    doc = parse_markdown_text(md)
+    assert len(doc.tables) == 1
+    assert doc.tables[0].table_id == "1"
+    assert doc.tables[0].caption == "Table 1: Bottom-captioned model metrics."
+
+
+def test_parse_reference_natbib_prefix_year_suffix_and_initials() -> None:
+    from reviewer0.parsers import parse_reference_entry
+
+    r1 = parse_reference_entry(
+        0,
+        "Bell et al. (2026b) Sebastian Bell, Ali Kakhbod, Martin Lettau, and Abdolreza Nazemi. "
+        "AlphaGlass: Interpretable characteristic-based portfolios. SSRN Working Paper, 2026b.",
+    )
+    assert r1.year == 2026
+    assert r1.year_suffix == "b"
+    assert r1.title_guess is not None
+    assert "AlphaGlass" in r1.title_guess
+    assert "Sebastian Bell" not in r1.title_guess
+
+    r2 = parse_reference_entry(
+        1,
+        "Künsch (1989) Hans R. Künsch. The jackknife and the bootstrap for general stationary observations. "
+        "Annals of Statistics, 17(3):1217–1241, 1989.",
+    )
+    assert r2.year == 1989
+    assert r2.year_suffix is None
+    assert r2.title_guess is not None
+    assert "jackknife" in r2.title_guess.lower()

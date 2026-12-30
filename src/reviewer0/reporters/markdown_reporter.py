@@ -69,10 +69,11 @@ def render_markdown(report: AuditReport, *, lang: str | None = None) -> str:
         lines.append(f"## {severity} ({len(group)})")
         lines.append("")
         for f in group:
-            lines.append(f"- [ ] **`{f.rule_id}`** ({f.location.format_short()}) — **{f.title}**")
-            lines.append(f"  - {f.message}")
-            if f.suggestion:
-                lines.append(f"  - *Suggested fix*: {f.suggestion}")
+            t_en, m_en, s_en = localize_finding(f, "en")
+            lines.append(f"- [ ] **`{f.rule_id}`** ({f.location.format_short()}) — **{t_en}**")
+            lines.append(f"  - {m_en}")
+            if s_en:
+                lines.append(f"  - *Suggested fix*: {s_en}")
         lines.append("")
 
     return "\n".join(lines).rstrip() + "\n"

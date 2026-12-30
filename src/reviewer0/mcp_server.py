@@ -100,6 +100,12 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "enum": ["auto", "academic", "business", "general"],
                     "default": "auto",
                 },
+                "lang": {
+                    "type": "string",
+                    "enum": ["auto", "en", "zh"],
+                    "description": "Output language for diagnostics (auto, en, or zh).",
+                    "default": "auto",
+                },
             },
             "required": ["doc_path", "data_path"],
             "additionalProperties": False,
@@ -134,6 +140,12 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "profile": {
                     "type": "string",
                     "enum": ["auto", "academic", "business", "general"],
+                    "default": "auto",
+                },
+                "lang": {
+                    "type": "string",
+                    "enum": ["auto", "en", "zh"],
+                    "description": "Output language for diagnostics (auto, en, or zh).",
                     "default": "auto",
                 },
             },
@@ -234,6 +246,8 @@ def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(data_path, str) or not data_path.strip():
             raise ValueError("Missing required string argument 'data_path'.")
         profile = _coerce_profile(arguments.get("profile", "auto"))
+        raw_lang = arguments.get("lang")
+        lang = resolve_cli_lang(str(raw_lang) if isinstance(raw_lang, str) else None)
 
         doc = parse_document(doc_path)
         sources = load_data_sources([data_path])
@@ -242,6 +256,7 @@ def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             sources,
             profile=profile,
             engines=[ReconcileEngine()],
+            lang=lang,  # type: ignore[arg-type]
         )
         return _tool_text_result(report.to_dict())
 
@@ -251,6 +266,8 @@ def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("Missing required string argument 'doc_path'.")
         verify_online = bool(arguments.get("verify_online", False))
         profile = _coerce_profile(arguments.get("profile", "auto"))
+        raw_lang = arguments.get("lang")
+        lang = resolve_cli_lang(str(raw_lang) if isinstance(raw_lang, str) else None)
 
         doc = parse_document(doc_path)
         report = run_audit(
@@ -259,6 +276,7 @@ def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             profile=profile,
             verify_citations=verify_online,
             engines=[CitationsEngine()],
+            lang=lang,  # type: ignore[arg-type]
         )
         return _tool_text_result(report.to_dict())
 

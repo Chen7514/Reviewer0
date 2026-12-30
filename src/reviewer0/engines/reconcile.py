@@ -628,12 +628,23 @@ class ReconcileEngine:
                     best = score
             return max(1.0, best)
 
-        # Token overlap fallback with YoY/QoQ synonym expansion
+        # Token overlap fallback with YoY/QoQ and academic/business synonym expansion
         lbl_tokens = _extract_tokens(clean_lbl)
-        if "yoy" in lbl_tokens:
-            lbl_tokens.update({"year-over-year", "year over year", "同比"})
-        if "qoq" in lbl_tokens:
-            lbl_tokens.update({"quarter-over-quarter", "quarter over quarter", "环比"})
+        _synonyms: dict[str, set[str]] = {
+            "yoy": {"year-over-year", "year over year", "同比"},
+            "qoq": {"quarter-over-quarter", "quarter over quarter", "环比"},
+            "sd": {"standard deviation", "std", "标准差"},
+            "std": {"standard deviation", "sd", "标准差"},
+            "acc": {"accuracy", "准确率"},
+            "ll": {"log loss"},
+            "rev": {"revenue", "营业收入", "营收"},
+            "auc": {"roc-auc", "roc auc"},
+        }
+        expanded = set(lbl_tokens)
+        for tok in lbl_tokens:
+            if tok in _synonyms:
+                expanded.update(_synonyms[tok])
+        lbl_tokens = expanded
         if not lbl_tokens:
             return 0.0
         local_ctx = full_sent[max(0, claim_pos - 60) : min(len(full_sent), claim_pos + 35)]

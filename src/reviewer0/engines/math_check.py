@@ -10,7 +10,7 @@ from reviewer0.extractors.numbers import ParsedNumber, parse_cell_number
 from reviewer0.models import CellIR, Finding, Location, Severity, TableIR
 
 TOTAL_LABEL_RE = re.compile(
-    r"^\s*(?:grand\s+total|total|subtotal|sub-total|sum|overall\s+total|合计|总计|小计|汇总)\s*[:：]?\s*$",
+    r"^\s*(?:grand\s+total|total|subtotal|sub-total|sum|overall\s+total|合计|总计|小计|汇总)(?:\s*[\(（][^\)）]{1,24}[\)）])?\s*[:：]?\s*$",
     re.IGNORECASE,
 )
 PANEL_BANNER_RE = re.compile(
@@ -741,7 +741,11 @@ class MathCheckEngine:
                     continue
                 lbl = row[0].text.strip()
                 # Skip summary footer rows like N / Observations / R² in regression tables
-                if COUNT_OR_ID_COL_RE.search(lbl) or re.match(r"^(?:obs|n|样本量|观测值)", lbl, re.IGNORECASE):
+                if COUNT_OR_ID_COL_RE.search(lbl) or re.match(
+                    r"^(?:obs|n|样本量|观测值|r2|r\^2|r²|adj\.?\s*r2|adjusted\s*r2|aic|bic|log[-_\s]?likelihood|f[-_\s]?stat|调整后r²|决定系数)",
+                    lbl,
+                    re.IGNORECASE,
+                ):
                     continue
                 cell = _cell_at(row, c_idx)
                 if cell is None or cell.is_merged_continuation:

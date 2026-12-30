@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reviewer0"
-version = "0.1.0"
+version = "0.1.1"
 description = "Zero-API-key, local-first deterministic manuscript & report auditor. Let Reviewer 0 roast your draft before Reviewer 2 does."
 readme = "README.md"
 license = "MIT"

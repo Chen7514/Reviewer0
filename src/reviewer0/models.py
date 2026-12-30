@@ -177,6 +177,7 @@ class ReferenceIR:
     doi: str | None = None
     arxiv_id: str | None = None
     year: int | None = None
+    year_suffix: str | None = None
     authors: list[str] = field(default_factory=list)
     title_guess: str | None = None
     lang: Literal["zh", "en", "other"] = "en"

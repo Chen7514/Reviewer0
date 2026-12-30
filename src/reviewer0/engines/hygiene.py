@@ -25,7 +25,18 @@ NEUTRAL_DARK_COLORS = {
 
 PLACEHOLDER_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("TBD/TODO/FIXME", re.compile(r"\b(?:TBD|TODO|FIXME|XXX|TBA)\b")),
-    ("Chinese placeholder", re.compile(r"(?:待补充|待定|待完善|待填写|此处待补|\[此处插图\]|【此处插图】|\[待补\])")),
+    (
+        "Chinese placeholder",
+        re.compile(r"(?:待补充|待定|待完善|待填写|此处待补|\[此处插图\]|【此处插图】|\[待补\]|【(?:待补充|待定|待完善|待填写)】)"),
+    ),
+    (
+        "LaTeX unresolved ref",
+        re.compile(
+            r"(?:\[\?\]|\b(?:Table|Tab\.|Figure|Fig\.|Section|Sec\.|Eq\.|Equation)\s*\?\?|"
+            r"\[(?:CITATION\s+NEEDED|CITE|REF|INSERT[^\]]{0,30})\])",
+            re.IGNORECASE,
+        ),
+    ),
     (
         "Broken Word field",
         re.compile(
@@ -335,9 +346,11 @@ class HygieneEngine:
             if p.is_code_block or not p.text.strip():
                 continue
 
-            # Strip leading list marker like "1) " or "a) " before bracket balancing
+            # Strip leading and inline enumerated list markers like "1) " or "a) " before bracket balancing
             text_for_brackets = LIST_MARKER_RE.sub("", p.text)
+            text_for_brackets = re.sub(r"(?:^|(?<=[\s;；,，:：]))(?:\d{1,2}|[a-zA-Z])\)\s+", "", text_for_brackets)
             text_for_brackets = re.sub(r"`[^`]+`", "", text_for_brackets)
+            text_for_brackets = re.sub(r"\$[^$\n]+\$", "", text_for_brackets)
             text_for_brackets = re.sub(r"https?://\S+", "", text_for_brackets)
 
             unbalanced: list[str] = []

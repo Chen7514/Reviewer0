@@ -243,7 +243,7 @@ CI runs the same checks across Ubuntu, Windows, and macOS on Python 3.11, 3.12, 
 
 ## Roadmap
 
-- **v0.1.0 (Current)**: `.docx` / `.md` / `.txt` + `.csv` / `.tsv` / `.xlsx` / `.json`, 25 rules, interactive HTML report, local UI, native stdio MCP, 60-doc synthetic benchmark.
+- **v0.1.1 (Current)**: `.docx` / `.md` / `.txt` + `.csv` / `.tsv` / `.xlsx` / `.json`, 25 rules, real-paper citation/caption precision, full EN/ZH global switching, interactive HTML report, local UI, native stdio MCP, 60-doc synthetic benchmark.
 - **v0.2.0 (Planned)**: `.pdf` & `.tex` parsing, multi-page table reconstruction, GB/T 7714 & APA style auto-repair suggestions, and real-world anonymized regression corpus.
 
 ## License
