@@ -56,6 +56,13 @@ Existing tools cover fragmented slices of the problem—and either force manual 
 | Native CLI + Drag-and-drop UI + Read-only MCP Server | Rarely | No | Prompt only | **Yes** |
 | First-class English + Chinese (`表/图/合计/占比/张三等`) support | Weak | Weak | Partial | **Yes** |
 
+### Why Not Just Ask an LLM to Review My Draft?
+
+1. **AI coding didn't replace `pytest` or `ruff`—it made them more essential.** The more people draft papers and reports with LLMs, the more subtle numeric mismatches, flipped signs, and hallucinated citations sneak in. Reviewer0 is the deterministic linter / quality gate for manuscripts.
+2. **Exhaustive checks vs. probabilistic attention.** Reviewer0 runs in **< 1 second**, uses **0 tokens**, scans every cell, citation, and rule deterministically, and returns the exact same evidence 100 times out of 100.
+3. **Sees what chat uploads miss—and keeps drafts private.** Native OOXML inspection catches unaccepted `<w:ins>`/`<w:del>` tracked changes, leftover red/blue draft text, highlights, and three-line table borders—while keeping unpublished papers and confidential reports **100% offline on disk**.
+4. **Built to pair *with* AI, not compete with it.** Let LLMs handle novelty, argumentation, and prose polish; let Reviewer0 (or let your AI agent call `r0 mcp` directly) catch every hard arithmetic, reconciliation, citation, and formatting defect before submission.
+
 ---
 
 ## 3-Line Quickstart
