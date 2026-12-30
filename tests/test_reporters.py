@@ -291,6 +291,36 @@ def test_local_ui_server_health_index_and_docx_csv_audit(tmp_path: Path) -> None
             raise AssertionError("Expected HTTP 403 for cross-origin /api/demo")
         except urllib.error.HTTPError as exc:
             assert exc.code == 403
+
+        # 11) Global language config API (GET / POST /api/config + CSRF guard)
+        assert "r0-set-lang" in demo_res["html"]
+        assert "Placeholder" not in demo_res["html"] or '"en"' in demo_res["html"]
+
+        cfg_post = urllib.request.Request(
+            f"{base_url}/api/config",
+            data=json.dumps({"lang": "zh"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(cfg_post, timeout=5) as resp:
+            assert resp.status == 200
+            assert json.loads(resp.read().decode("utf-8"))["lang"] == "zh"
+
+        with urllib.request.urlopen(f"{base_url}/api/config", timeout=5) as resp:
+            assert resp.status == 200
+            assert json.loads(resp.read().decode("utf-8"))["lang"] == "zh"
+
+        cfg_xorig = urllib.request.Request(
+            f"{base_url}/api/config",
+            data=json.dumps({"lang": "en"}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Origin": "https://evil.example"},
+            method="POST",
+        )
+        try:
+            urllib.request.urlopen(cfg_xorig, timeout=5)
+            raise AssertionError("Expected HTTP 403 for cross-origin /api/config")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 403
     finally:
         server.shutdown()
         server.server_close()

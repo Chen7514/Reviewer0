@@ -119,13 +119,14 @@ def _render_evidence_block(finding: Finding) -> str:
 def _render_finding_card(idx: int, f: Finding) -> str:
     sev_low = str(f.severity).lower()
     engine_label = ENGINE_LABELS.get(f.engine, f.engine)
+    en_title, en_msg, en_sug = f.i18n_en if f.i18n_en is not None else (f.title, f.message, f.suggestion)
     t_zh, m_zh, s_zh = localize_finding(f, "zh")
-    search_blob = f"{f.rule_id} {f.engine} {f.severity} {f.title} {t_zh} {f.message} {m_zh} {f.location.format_short()}".lower()
+    search_blob = f"{f.rule_id} {f.engine} {f.severity} {en_title} {t_zh} {en_msg} {m_zh} {f.location.format_short()}".lower()
     ev_html = _render_evidence_block(f)
     fix_html = (
         '<div class="fix-box"><span class="fix-label" data-i18n="suggestedFix">Suggested Fix</span>'
-        f'<span class="js-fix-text">{_esc(f.suggestion)}</span></div>'
-        if f.suggestion
+        f'<span class="js-fix-text">{_esc(en_sug)}</span></div>'
+        if en_sug or s_zh
         else ""
     )
 
@@ -141,8 +142,8 @@ def _render_finding_card(idx: int, f: Finding) -> str:
         "</div>"
         f'<span class="card-loc">{_esc(f.location.format_short())}</span>'
         "</div>"
-        f'<h3 class="card-title"><span class="card-idx">#{idx}</span> <span class="js-title-text">{_esc(f.title)}</span></h3>'
-        f'<p class="card-msg js-msg-text">{_esc(f.message)}</p>'
+        f'<h3 class="card-title"><span class="card-idx">#{idx}</span> <span class="js-title-text">{_esc(en_title)}</span></h3>'
+        f'<p class="card-msg js-msg-text">{_esc(en_msg)}</p>'
         f"{ev_html}"
         f"{fix_html}"
         "</article>"
@@ -160,10 +161,11 @@ def render_html(report: AuditReport) -> str:
     md_checklist_zh = render_markdown(report, lang="zh")
     findings_i18n = []
     for f in report.findings:
+        en_t, en_m, en_s = f.i18n_en if f.i18n_en is not None else (f.title, f.message, f.suggestion)
         t_zh, m_zh, s_zh = localize_finding(f, "zh")
         findings_i18n.append(
             {
-                "en": {"title": f.title, "message": f.message, "suggestion": f.suggestion},
+                "en": {"title": en_t, "message": en_m, "suggestion": en_s},
                 "zh": {"title": t_zh, "message": m_zh, "suggestion": s_zh},
             }
         )
@@ -621,11 +623,11 @@ footer {{
     <div>
       <span class="verdict-badge {_verdict_class(report)}" id="verdictBadge" data-verdict="{_esc(report.verdict)}">{_esc(report.verdict)}</span>
       <div class="doc-meta">
-        <b>Document:</b> {_esc(display_source)}<br />
-        <b>Data Sources:</b> {_esc(data_sources_str)}<br />
-        <b>Profile:</b> {_esc(report.profile_resolved)} (requested: {_esc(report.profile_requested)}) &middot;
-        <b>Language:</b> {_esc(report.language_hint)} &middot;
-        <b>Parsed:</b> {report.summary.get('paragraphs', 0)} paragraphs,
+        <b data-i18n="metaDoc">Document:</b> {_esc(display_source)}<br />
+        <b data-i18n="metaData">Data Sources:</b> {_esc(data_sources_str)}<br />
+        <b data-i18n="metaProfile">Profile:</b> {_esc(report.profile_resolved)} (requested: {_esc(report.profile_requested)}) &middot;
+        <b data-i18n="metaLang">Language:</b> {_esc(report.language_hint)} &middot;
+        <b data-i18n="metaParsed">Parsed:</b> {report.summary.get('paragraphs', 0)} paragraphs,
         {report.summary.get('tables', 0)} tables,
         {report.summary.get('figures', 0)} figures,
         {report.summary.get('references', 0)} refs
@@ -648,10 +650,10 @@ footer {{
     </div>
     <div class="controls-row">
       <div class="chip-group" id="sevFilters">
-        <button class="chip active" data-filter-sev="ALL">All Severities</button>
-        <button class="chip" data-filter-sev="CRITICAL">Critical ({report.critical_count})</button>
-        <button class="chip" data-filter-sev="WARNING">Warning ({report.warning_count})</button>
-        <button class="chip" data-filter-sev="INFO">Info ({report.info_count})</button>
+        <button class="chip active" data-filter-sev="ALL" data-i18n="allSevs">All Severities</button>
+        <button class="chip" data-filter-sev="CRITICAL"><span data-i18n="sevCritical">Critical</span> ({report.critical_count})</button>
+        <button class="chip" data-filter-sev="WARNING"><span data-i18n="sevWarning">Warning</span> ({report.warning_count})</button>
+        <button class="chip" data-filter-sev="INFO"><span data-i18n="sevInfo">Info</span> ({report.info_count})</button>
       </div>
       <span class="visible-counter" id="visibleCounter">Showing {len(report.findings)} of {len(report.findings)} findings</span>
     </div>
@@ -662,7 +664,7 @@ footer {{
   </main>
 
   <footer>
-    Generated locally by Reviewer0 v{_esc(__version__)} &middot; 100% deterministic &middot; Zero API keys &middot; No document data uploaded.
+    <span data-i18n="footerPrefix">Generated locally by Reviewer0</span> v{_esc(__version__)} &middot; <span data-i18n="footerSuffix">100% deterministic &middot; Zero API keys &middot; No document data uploaded.</span>
   </footer>
 </div>
 
@@ -690,7 +692,10 @@ footer {{
         card.classList.add('hidden');
       }}
     }});
-    counterEl.textContent = 'Showing ' + shown + ' of ' + cards.length + ' findings';
+    var isZh = document.documentElement.getAttribute('data-lang') === 'zh';
+    counterEl.textContent = isZh
+      ? '显示 ' + shown + ' / ' + cards.length + ' 条问题'
+      : 'Showing ' + shown + ' of ' + cards.length + ' findings';
   }}
 
   document.querySelectorAll('#engineFilters .chip').forEach(function(btn) {{
@@ -744,6 +749,14 @@ footer {{
       themeBtn: 'Toggle Dark Mode',
       langToggle: '中文',
       allEngines: 'All Engines',
+      allSevs: 'All Severities',
+      metaDoc: 'Document:',
+      metaData: 'Data Sources:',
+      metaProfile: 'Profile:',
+      metaLang: 'Language:',
+      metaParsed: 'Parsed:',
+      footerPrefix: 'Generated locally by Reviewer0',
+      footerSuffix: '100% deterministic · Zero API keys · No document data uploaded.',
       sevCritical: 'Critical',
       sevWarning: 'Warning',
       sevInfo: 'Info',
@@ -769,6 +782,14 @@ footer {{
       themeBtn: '切换深浅色',
       langToggle: 'EN',
       allEngines: '全部引擎',
+      allSevs: '全部严重度',
+      metaDoc: '文档：',
+      metaData: '数据源：',
+      metaProfile: '审阅模式：',
+      metaLang: '语言：',
+      metaParsed: '解析统计：',
+      footerPrefix: '由 Reviewer0 本地生成',
+      footerSuffix: '100% 确定性 · 零 API Key · 文稿数据不出本机。',
       sevCritical: '致命',
       sevWarning: '警告',
       sevInfo: '提示',
@@ -824,11 +845,18 @@ footer {{
       if (mEl) mEl.textContent = entry.message;
       if (fEl) fEl.textContent = entry.suggestion;
     }});
+    applyFilters();
   }}
 
   document.getElementById('langBtn').addEventListener('click', function() {{
     var cur = document.documentElement.getAttribute('data-lang') === 'zh' ? 'zh' : 'en';
     applyLang(cur === 'zh' ? 'en' : 'zh');
+  }});
+
+  window.addEventListener('message', function(ev) {{
+    if (ev && ev.data && ev.data.type === 'r0-set-lang' && (ev.data.lang === 'en' || ev.data.lang === 'zh')) {{
+      applyLang(ev.data.lang);
+    }}
   }});
 
   if (document.documentElement.getAttribute('data-lang') === 'zh') {{

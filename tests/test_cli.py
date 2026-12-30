@@ -128,3 +128,23 @@ def test_cli_full_chinese_localization_audit_rules_and_demo(tmp_path: Path, caps
     demo_dir = tmp_path / "zh_demo"
     assert main(["demo", "--lang", "zh", "--out-dir", str(demo_dir), "--no-color"]) == 0
     assert "审阅修复清单" in (demo_dir / "sample_reviewer0_checklist.md").read_text(encoding="utf-8")
+
+
+def test_cli_global_lang_switch_persists_and_respects_env(monkeypatch, capsys) -> None:
+    assert main(["lang", "zh"]) == 0
+    assert "zh" in capsys.readouterr().out
+
+    # Subsequent `r0 rules` without --lang defaults to zh
+    assert main(["rules"]) == 0
+    assert "Reviewer0 规则目录" in capsys.readouterr().out
+
+    # Switch back to en
+    assert main(["lang", "en"]) == 0
+    assert "en" in capsys.readouterr().out
+    assert main(["rules"]) == 0
+    assert "Reviewer0 Rules Catalog" in capsys.readouterr().out
+
+    # Env override takes precedence
+    monkeypatch.setenv("REVIEWER0_LANG", "zh")
+    assert main(["rules"]) == 0
+    assert "Reviewer0 规则目录" in capsys.readouterr().out

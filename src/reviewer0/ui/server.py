@@ -17,6 +17,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from reviewer0 import __version__
+from reviewer0.config import load_global_lang, save_global_lang
 from reviewer0.engines.base import run_audit
 from reviewer0.parsers import parse_document
 from reviewer0.parsers.data_loader import load_data_sources
@@ -37,6 +38,7 @@ def _safe_filename(name: str, fallback: str) -> str:
 
 
 def _build_index_html() -> str:
+    initial_cfg_lang = load_global_lang()
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -496,7 +498,8 @@ iframe#reportFrame {{
   }});
 
   var uiLang = 'en';
-  function applyUiLang(lang) {{
+  var initialCfgLang = '{initial_cfg_lang}';
+  function applyUiLang(lang, persist) {{
     uiLang = lang === 'zh' ? 'zh' : 'en';
     var isZh = uiLang === 'zh';
     document.getElementById('uiLangBtn').textContent = isZh ? 'EN' : '中文';
@@ -524,12 +527,32 @@ iframe#reportFrame {{
     document.getElementById('runBtn').textContent = isZh ? '开始本地体检' : 'Run Reviewer0 Audit';
     document.getElementById('downloadHtmlBtn').textContent = isZh ? '下载 HTML 报告' : 'Download HTML Report';
     document.getElementById('downloadMdBtn').textContent = isZh ? '下载 Markdown 清单' : 'Download Markdown Checklist';
+    var frame = document.getElementById('reportFrame');
+    if (frame && frame.contentWindow) {{
+      try {{
+        frame.contentWindow.postMessage({{ type: 'r0-set-lang', lang: uiLang }}, '*');
+      }} catch (_e) {{}}
+    }}
+    if (persist) {{
+      try {{ localStorage.setItem('reviewer0_lang', uiLang); }} catch (_e) {{}}
+      fetch('/api/config', {{
+        method: 'POST',
+        headers: {{ 'Content-Type': 'application/json' }},
+        body: JSON.stringify({{ lang: uiLang }})
+      }}).catch(function() {{}});
+    }}
   }}
   document.getElementById('uiLangBtn').addEventListener('click', function() {{
-    applyUiLang(uiLang === 'en' ? 'zh' : 'en');
+    applyUiLang(uiLang === 'en' ? 'zh' : 'en', true);
   }});
-  if ((navigator.language || '').toLowerCase().indexOf('zh') === 0) {{
-    applyUiLang('zh');
+  var storedLang = '';
+  try {{ storedLang = localStorage.getItem('reviewer0_lang') || ''; }} catch (_e) {{}}
+  if (initialCfgLang === 'zh' || initialCfgLang === 'en') {{
+    applyUiLang(initialCfgLang, false);
+  }} else if (storedLang === 'zh' || storedLang === 'en') {{
+    applyUiLang(storedLang, false);
+  }} else if ((navigator.language || '').toLowerCase().indexOf('zh') === 0) {{
+    applyUiLang('zh', false);
   }}
 }})();
 </script>
@@ -585,6 +608,9 @@ class _Reviewer0Handler(BaseHTTPRequestHandler):
         if path == "/health":
             self._send_json(HTTPStatus.OK, {"ok": True, "version": __version__})
             return
+        if path == "/api/config":
+            self._send_json(HTTPStatus.OK, {"ok": True, "lang": load_global_lang()})
+            return
         self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "Not found"})
 
     def _handle_demo(self) -> None:
@@ -628,9 +654,30 @@ class _Reviewer0Handler(BaseHTTPRequestHandler):
         except Exception as exc:
             self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": str(exc)})
 
+    def _handle_config_post(self) -> None:
+        try:
+            length = int(self.headers.get("Content-Length", "0") or "0")
+        except ValueError:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Invalid Content-Length"})
+            return
+        if length <= 0 or length > 4096:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Invalid config payload size"})
+            return
+        try:
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            if not isinstance(body, dict):
+                raise ValueError("Payload must be a JSON object")
+            saved_path = save_global_lang(str(body.get("lang", "")))
+            self._send_json(
+                HTTPStatus.OK,
+                {"ok": True, "lang": load_global_lang(), "config_path": str(saved_path)},
+            )
+        except Exception as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+
     def do_POST(self) -> None:  # noqa: N802
         path = urlsplit(self.path).path
-        if path not in {"/api/audit", "/api/demo"}:
+        if path not in {"/api/audit", "/api/demo", "/api/config"}:
             self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "Not found"})
             return
         if not self._is_allowed_local_host() or not self._is_allowed_local_origin():
@@ -638,6 +685,9 @@ class _Reviewer0Handler(BaseHTTPRequestHandler):
                 HTTPStatus.FORBIDDEN,
                 {"ok": False, "error": "Cross-origin or non-local requests are forbidden."},
             )
+            return
+        if path == "/api/config":
+            self._handle_config_post()
             return
         if path == "/api/demo":
             self._handle_demo()

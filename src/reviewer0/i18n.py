@@ -486,10 +486,12 @@ def localize_finding(f: Finding, lang: str) -> tuple[str, str, str]:
 
 
 def localize_report_findings(report: AuditReport, lang: str) -> AuditReport:
-    """In-place localize every Finding in report when lang == 'zh'."""
+    """In-place localize every Finding in report when lang == 'zh', preserving EN originals."""
     if lang != "zh":
         return report
     for f in report.findings:
+        if f.i18n_en is None and not any("\u4e00" <= ch <= "\u9fff" for ch in f.title):
+            f.i18n_en = (f.title, f.message, f.suggestion)
         t_zh, m_zh, s_zh = localize_finding(f, "zh")
         f.title = t_zh
         f.message = m_zh

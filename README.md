@@ -179,8 +179,9 @@ Other subcommands:
 - `r0 mcp` — Start the native zero-dependency stdio JSON-RPC 2.0 MCP server.
 - `r0 demo [--out-dir ./reviewer0_demo] [--lang auto|en|zh] [--no-color]` — Generate sample `.docx` + `.csv` and audit outputs in seconds.
 - `r0 rules [--engine math|reconcile|citations|hygiene] [--lang en|zh] [--json]` — Print the canonical 25-rule catalog.
+- `r0 lang [auto|en|zh]` — View or persist the global default language across CLI, `--help`, HTML reports, Web UI, and MCP (also overridable via `REVIEWER0_LANG`).
 
-*Note*: `--lang zh` outputs full Simplified Chinese diagnostic titles, messages, fix suggestions, terminal summaries, Markdown checklists, and HTML reports (`auto` follows detected document language).
+*Note*: `--lang zh` outputs full Simplified Chinese diagnostic titles, messages, fix suggestions, terminal summaries, Markdown checklists, and HTML reports (`auto` follows detected document language). Toggling **`中文` / `EN`** in `r0 ui` live-syncs the embedded report and persists your preference globally.
 
 ---
 

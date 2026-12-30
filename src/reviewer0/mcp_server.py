@@ -8,6 +8,7 @@ import sys
 from typing import Any, TextIO
 
 from reviewer0 import __version__
+from reviewer0.config import resolve_cli_lang
 from reviewer0.engines.base import run_audit
 from reviewer0.engines.citations import CitationsEngine
 from reviewer0.engines.reconcile import ReconcileEngine
@@ -208,9 +209,8 @@ def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         profile = _coerce_profile(arguments.get("profile", "auto"))
         verify_citations = bool(arguments.get("verify_citations", False))
         strict = bool(arguments.get("strict", False))
-        lang = str(arguments.get("lang", "auto"))
-        if lang not in {"auto", "en", "zh"}:
-            lang = "auto"
+        raw_lang = arguments.get("lang")
+        lang = resolve_cli_lang(str(raw_lang) if isinstance(raw_lang, str) else None)
 
         doc = parse_document(doc_path)
         sources = load_data_sources(data_paths_raw) if data_paths_raw else []

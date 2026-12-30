@@ -68,6 +68,7 @@ class Finding:
     evidence: dict[str, Any] = field(default_factory=dict)
     suggestion: str = ""
     confidence: float = 1.0
+    i18n_en: tuple[str, str, str] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {

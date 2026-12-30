@@ -170,9 +170,9 @@ r0 audit <文档> \
 - `2`：发现 `CRITICAL` 致命问题
 - `3`：输入或运行错误
 
-其他命令：`r0 ui [--port 8765] [--no-open]`（启动本机拖拽界面，自动跟随中文浏览器并内置「一键试玩示例」）、`r0 mcp`（启动原生 stdio MCP Server）、`r0 demo [--out-dir ./reviewer0_demo] [--lang auto|en|zh] [--no-color]`（一键生成样本与全套报告）、`r0 rules [--engine math|reconcile|citations|hygiene] [--lang en|zh] [--json]`（查看 25 条中英双语规则清单）。
+其他命令：`r0 ui [--port 8765] [--no-open]`（启动本机拖拽界面，自动跟随中文浏览器并内置「一键试玩示例」）、`r0 mcp`（启动原生 stdio MCP Server）、`r0 demo [--out-dir ./reviewer0_demo] [--lang auto|en|zh] [--no-color]`（一键生成样本与全套报告）、`r0 rules [--engine math|reconcile|citations|hygiene] [--lang en|zh] [--json]`（查看 25 条中英双语规则清单）、`r0 lang [auto|en|zh]`（查看或持久化切换全局默认语言，也支持 `REVIEWER0_LANG` 环境变量）。
 
-*中文支持说明*：传入 `--lang zh` 即可在终端、JSON、Markdown 修复清单及单文件 HTML 报告中输出**全中文诊断标题、详细说明与修改建议**；`--lang auto` 会自动跟随文档语言。
+*全局中英切换*：执行 `r0 lang zh` 后，CLI 帮助、终端报告、Markdown 清单、HTML 报告、Web UI 与 MCP 默认全部切换为简体中文；在 `r0 ui` 中点击右上角 `中文 / EN` 会**实时同步内嵌报告**并自动保存到全局配置。
 
 ---
 
