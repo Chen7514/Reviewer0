@@ -91,7 +91,7 @@ def _render_evidence_block(finding: Finding) -> str:
     for k, v in ev.items():
         if k in skip_keys or v is None or v == "":
             continue
-        v_str = json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else str(v)
+        v_str = json.dumps(v, ensure_ascii=False, default=str) if isinstance(v, (dict, list)) else str(v)
         if len(v_str) > 90:
             v_str = v_str[:87] + "..."
         pills.append(

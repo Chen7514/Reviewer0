@@ -24,9 +24,11 @@ def test_html_reporter_renders_findings_and_escapes_xss() -> None:
 As shown in Table 1, Revenue growth was 15.3% <script>alert(1)</script> and TBD.
 
 Table 1. Performance
-| Metric | Growth |
-| --- | --- |
-| Revenue | 13.5% |
+| Metric | Growth | p-value |
+| --- | --- | --- |
+| Revenue | 13.5% | 0.082** |
+
+Note: * p < 0.10, ** p < 0.05, *** p < 0.01.
 """
     report = run_audit(parse_markdown_text(md))
     html_out = render_html(report)
@@ -34,6 +36,7 @@ Table 1. Performance
     assert "<!DOCTYPE html>" in html_out
     assert "REJECTED BY REVIEWER 0" in html_out
     assert "RECON-001" in html_out
+    assert "MATH-003" in html_out  # nested Decimal thresholds dict must serialize cleanly
     assert "STYLE-003" in html_out
     assert "Observed in Draft" in html_out
     assert "Expected / Source" in html_out

@@ -61,6 +61,16 @@ def _build_parser() -> argparse.ArgumentParser:
     ui_p.add_argument("--port", type=int, default=8765, help="Local port to bind on 127.0.0.1 (default: 8765).")
     ui_p.add_argument("--no-open", action="store_true", help="Do not automatically open the browser.")
 
+    sub.add_parser("mcp", help="Start native stdio JSON-RPC 2.0 MCP server (read-only tools).")
+
+    demo_p = sub.add_parser("demo", help="Generate sample .docx + .csv with planted defects and run audit.")
+    demo_p.add_argument(
+        "--out-dir",
+        default="./reviewer0_demo",
+        help="Output directory for generated demo files and reports (default: ./reviewer0_demo).",
+    )
+    demo_p.add_argument("--no-color", action="store_true", help="Disable ANSI colors in terminal output.")
+
     return parser
 
 
@@ -112,6 +122,31 @@ def _cmd_ui(args: argparse.Namespace) -> int:
     return run_ui_server(port=args.port, open_browser=not args.no_open)
 
 
+def _cmd_mcp() -> int:
+    from reviewer0.mcp_server import serve_stdio
+
+    return serve_stdio()
+
+
+def _cmd_demo(args: argparse.Namespace) -> int:
+    from reviewer0.demo import run_demo
+
+    try:
+        docx_path, csv_path, report = run_demo(args.out_dir, generate_reports=True)
+    except Exception as exc:  # pragma: no cover - defensive runtime guard
+        print(f"Unexpected error: {exc}", file=sys.stderr)
+        return 3
+
+    use_color = sys.stdout.isatty() and not args.no_color
+    print(render_terminal(report, color=use_color))
+    out_dir = Path(args.out_dir).resolve()
+    print(f"\nDemo inputs : {docx_path.resolve()} | {csv_path.resolve()}")
+    print(f"Demo reports: {out_dir / 'sample_reviewer0_report.html'}")
+    print(f"              {out_dir / 'sample_reviewer0_checklist.md'}")
+    print(f"              {out_dir / 'sample_reviewer0_report.json'}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -119,5 +154,9 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_audit(args)
     if args.command == "ui":
         return _cmd_ui(args)
+    if args.command == "mcp":
+        return _cmd_mcp()
+    if args.command == "demo":
+        return _cmd_demo(args)
     parser.print_help()
     return 3
