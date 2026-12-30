@@ -261,8 +261,13 @@ def test_local_ui_server_health_index_and_docx_csv_audit(tmp_path: Path) -> None
         except urllib.error.HTTPError as exc:
             assert exc.code == 400
 
-        # 9) Built-in one-click demo endpoint
-        demo_req = urllib.request.Request(f"{base_url}/api/demo", data=b"", method="POST")
+        # 9) Built-in one-click demo endpoint (with Chinese lang support)
+        demo_req = urllib.request.Request(
+            f"{base_url}/api/demo",
+            data=json.dumps({"lang": "zh"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
         with urllib.request.urlopen(demo_req, timeout=10) as resp:
             assert resp.status == 200
             demo_res = json.loads(resp.read().decode("utf-8"))
@@ -270,6 +275,8 @@ def test_local_ui_server_health_index_and_docx_csv_audit(tmp_path: Path) -> None
             assert demo_res["doc_name"] == "sample_report.docx"
             assert demo_res["report"]["verdict"] == "REJECTED BY REVIEWER 0"
             assert demo_res["report"]["counts"]["total"] == 14
+            assert 'data-lang="zh"' in demo_res["html"]
+            assert "审阅修复清单" in demo_res["markdown"]
             assert "reviewer0_demo_ui_" not in demo_res["html"]
 
         # 10) Cross-origin POST to /api/demo is rejected with 403

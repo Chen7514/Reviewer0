@@ -41,7 +41,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--lang",
         choices=["auto", "en", "zh"],
         default="auto",
-        help="Override detected document language metadata (default: auto; messages remain English in v0.1.0).",
+        help="Output language for diagnostics & reports: auto (follows document), en, or zh.",
     )
     audit_p.add_argument(
         "--verify-citations",
@@ -70,6 +70,12 @@ def _build_parser() -> argparse.ArgumentParser:
         default="./reviewer0_demo",
         help="Output directory for generated demo files and reports (default: ./reviewer0_demo).",
     )
+    demo_p.add_argument(
+        "--lang",
+        choices=["auto", "en", "zh"],
+        default="auto",
+        help="Output language for demo reports (auto, en, or zh).",
+    )
     demo_p.add_argument("--no-color", action="store_true", help="Disable ANSI colors in terminal output.")
 
     rules_p = sub.add_parser("rules", help="List all 25 deterministic Reviewer0 audit rules.")
@@ -77,6 +83,12 @@ def _build_parser() -> argparse.ArgumentParser:
         "--engine",
         choices=["math", "reconcile", "citations", "hygiene"],
         help="Filter rules by engine.",
+    )
+    rules_p.add_argument(
+        "--lang",
+        choices=["en", "zh"],
+        default="en",
+        help="Language for rule names & summaries (en or zh).",
     )
     rules_p.add_argument("--json", dest="as_json", action="store_true", help="Output rules catalog as JSON.")
 
@@ -150,7 +162,7 @@ def _cmd_demo(args: argparse.Namespace) -> int:
     from reviewer0.demo import run_demo
 
     try:
-        docx_path, csv_path, report = run_demo(args.out_dir, generate_reports=True)
+        docx_path, csv_path, report = run_demo(args.out_dir, generate_reports=True, lang=args.lang)
     except Exception as exc:  # pragma: no cover - defensive runtime guard
         print(f"Unexpected error: {exc}", file=sys.stderr)
         return 3
@@ -173,6 +185,14 @@ def _cmd_rules(args: argparse.Namespace) -> int:
     items = [r for r in RULES_CATALOG if not args.engine or r["engine"] == args.engine]
     if args.as_json:
         print(json.dumps({"total_rules": len(items), "rules": items}, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.lang == "zh":
+        print(f"Reviewer0 规则目录（共 {len(items)} 条）")
+        print("-" * 78)
+        for r in items:
+            mode = "" if r["offline"] else " [可选联网]"
+            print(f"{r['rule_id']:<10} {r['default_severity']:<8} {r['engine']:<10} {r['name_zh']}{mode}")
         return 0
 
     print(f"Reviewer0 Rules Catalog ({len(items)} rules)")

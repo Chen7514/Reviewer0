@@ -121,7 +121,7 @@ def run_audit(
 
     resolved_lang = document.language_hint if lang == "auto" else lang
 
-    return AuditReport(
+    report = AuditReport(
         schema_version="1.0",
         source_path=document.source_path,
         data_paths=[ds.source_path for ds in ctx.data_sources],
@@ -131,3 +131,8 @@ def run_audit(
         findings=findings,
         summary=summary,
     )
+    if lang == "zh":
+        from reviewer0.i18n import localize_report_findings
+
+        localize_report_findings(report, "zh")
+    return report

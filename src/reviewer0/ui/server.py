@@ -260,7 +260,7 @@ iframe#reportFrame {{
 
     <div class="opts-row">
       <div class="opts-left">
-        <label>Profile:
+        <label><span id="uiProfileLbl">Profile:</span>
           <select id="profileSelect">
             <option value="auto" selected>Auto-detect</option>
             <option value="academic">Academic Paper</option>
@@ -270,7 +270,7 @@ iframe#reportFrame {{
         </label>
         <label class="check">
           <input type="checkbox" id="verifyCiteChk" />
-          Verify DOIs / titles online (CrossRef / OpenAlex / arXiv, free &amp; zero-key)
+          <span id="uiVerifyLbl">Verify DOIs / titles online (CrossRef / OpenAlex / arXiv, free &amp; zero-key)</span>
         </label>
       </div>
       <div class="btn-row">
@@ -405,7 +405,8 @@ iframe#reportFrame {{
           document: {{ name: docFile.name, content_b64: docB64 }},
           data_files: dataPayload,
           profile: document.getElementById('profileSelect').value,
-          verify_citations: document.getElementById('verifyCiteChk').checked
+          verify_citations: document.getElementById('verifyCiteChk').checked,
+          lang: uiLang
         }})
       }});
       var res = await resp.json();
@@ -455,7 +456,11 @@ iframe#reportFrame {{
     statusMsg.className = 'status-msg';
     statusMsg.textContent = 'Running built-in sample audit locally...';
     try {{
-      var resp = await fetch('/api/demo', {{ method: 'POST' }});
+      var resp = await fetch('/api/demo', {{
+        method: 'POST',
+        headers: {{ 'Content-Type': 'application/json' }},
+        body: JSON.stringify({{ lang: uiLang }})
+      }});
       var res = await resp.json();
       if (!resp.ok || !res.ok) {{
         throw new Error(res.error || 'Demo audit failed');
@@ -491,20 +496,41 @@ iframe#reportFrame {{
   }});
 
   var uiLang = 'en';
-  document.getElementById('uiLangBtn').addEventListener('click', function() {{
-    uiLang = uiLang === 'en' ? 'zh' : 'en';
+  function applyUiLang(lang) {{
+    uiLang = lang === 'zh' ? 'zh' : 'en';
     var isZh = uiLang === 'zh';
     document.getElementById('uiLangBtn').textContent = isZh ? 'EN' : '中文';
     document.getElementById('uiTagline').textContent = isZh
       ? 'v{__version__} · 在「审稿人 2 号」挑刺之前，让本地「审稿人 0 号」先拷打一遍。'
       : 'v{__version__} · Let Reviewer 0 roast your draft before Reviewer 2 does.';
     document.getElementById('uiLocalPill').textContent = isZh ? '仅限本机 · 零 API Key' : 'Localhost-Only · Zero API Key';
-    document.getElementById('demoBtn').textContent = isZh ? '一键试玩示例' : 'Try Built-in Demo';
+    document.querySelector('#docDrop h3').textContent = isZh ? '1. 拖入论文 / 研报' : '1. Drop Manuscript / Report';
+    document.querySelector('#docDrop p').textContent = isZh ? '支持 .docx、.md、.txt（点击或拖拽到此处）' : 'Supports .docx, .md, .txt (click or drag here)';
+    document.querySelector('#dataDrop h3').textContent = isZh ? '2. 拖入源数据表（可选）' : '2. Drop Source Data (Optional)';
+    document.querySelector('#dataDrop p').textContent = isZh ? '支持 .csv、.tsv、.xlsx、.json（支持多选）' : 'Supports .csv, .tsv, .xlsx, .json (multiple allowed)';
+    document.getElementById('uiProfileLbl').textContent = isZh ? '审阅模式：' : 'Profile:';
+    var opts = document.getElementById('profileSelect').options;
+    if (opts.length >= 4) {{
+      opts[0].textContent = isZh ? '自动识别' : 'Auto-detect';
+      opts[1].textContent = isZh ? '学术论文' : 'Academic Paper';
+      opts[2].textContent = isZh ? '商业 / 金融研报' : 'Business / Financial Report';
+      opts[3].textContent = isZh ? '通用文档' : 'General Document';
+    }}
+    document.getElementById('uiVerifyLbl').textContent = isZh
+      ? '在线核验 DOI / 标题（CrossRef / OpenAlex / arXiv，免费零 Key）'
+      : 'Verify DOIs / titles online (CrossRef / OpenAlex / arXiv, free & zero-key)';
+    document.getElementById('demoBtn').textContent = isZh ? '一键试玩内置示例' : 'Try Built-in Demo';
     document.getElementById('clearBtn').textContent = isZh ? '清空' : 'Clear';
     document.getElementById('runBtn').textContent = isZh ? '开始本地体检' : 'Run Reviewer0 Audit';
     document.getElementById('downloadHtmlBtn').textContent = isZh ? '下载 HTML 报告' : 'Download HTML Report';
     document.getElementById('downloadMdBtn').textContent = isZh ? '下载 Markdown 清单' : 'Download Markdown Checklist';
+  }}
+  document.getElementById('uiLangBtn').addEventListener('click', function() {{
+    applyUiLang(uiLang === 'en' ? 'zh' : 'en');
   }});
+  if ((navigator.language || '').toLowerCase().indexOf('zh') === 0) {{
+    applyUiLang('zh');
+  }}
 }})();
 </script>
 </body>
@@ -565,6 +591,18 @@ class _Reviewer0Handler(BaseHTTPRequestHandler):
         from reviewer0.demo import create_demo_files
 
         t0 = time.perf_counter()
+        req_lang = "auto"
+        try:
+            length = int(self.headers.get("Content-Length", "0") or "0")
+        except ValueError:
+            length = 0
+        if 0 < length <= 4096:
+            try:
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                if isinstance(body, dict) and body.get("lang") in {"auto", "en", "zh"}:
+                    req_lang = body["lang"]
+            except Exception:
+                req_lang = "auto"
         try:
             with tempfile.TemporaryDirectory(prefix="reviewer0_demo_ui_") as tmpdir:
                 docx_path, csv_path = create_demo_files(tmpdir)
@@ -573,7 +611,7 @@ class _Reviewer0Handler(BaseHTTPRequestHandler):
                 data_sources = load_data_sources([csv_path])
                 for ds in data_sources:
                     ds.source_path = "examples/sample_metrics.csv"
-                report = run_audit(document, data_sources, profile="academic")
+                report = run_audit(document, data_sources, profile="academic", lang=req_lang)  # type: ignore[arg-type]
                 elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
                 self._send_json(
                     HTTPStatus.OK,
@@ -644,6 +682,9 @@ class _Reviewer0Handler(BaseHTTPRequestHandler):
         profile = str(payload.get("profile") or "auto")
         if profile not in VALID_PROFILES:
             profile = "auto"
+        req_lang = str(payload.get("lang") or "auto")
+        if req_lang not in {"auto", "en", "zh"}:
+            req_lang = "auto"
         verify_citations = bool(payload.get("verify_citations", False))
 
         doc_name = _safe_filename(str(doc_obj["name"]), "draft.md")
@@ -704,6 +745,7 @@ class _Reviewer0Handler(BaseHTTPRequestHandler):
                     data_sources,
                     profile=profile,  # type: ignore[arg-type]
                     verify_citations=verify_citations,
+                    lang=req_lang,  # type: ignore[arg-type]
                 )
                 elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
                 self._send_json(

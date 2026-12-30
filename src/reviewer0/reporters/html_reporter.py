@@ -7,9 +7,9 @@ import json
 from typing import Any
 
 from reviewer0 import __version__
+from reviewer0.i18n import localize_finding
 from reviewer0.models import AuditReport, Finding
 from reviewer0.reporters.markdown_reporter import render_markdown
-from reviewer0.rules_catalog import RULES_BY_ID
 
 ENGINE_LABELS: dict[str, str] = {
     "math": "Math & Stats",
@@ -119,32 +119,30 @@ def _render_evidence_block(finding: Finding) -> str:
 def _render_finding_card(idx: int, f: Finding) -> str:
     sev_low = str(f.severity).lower()
     engine_label = ENGINE_LABELS.get(f.engine, f.engine)
-    rule_meta = RULES_BY_ID.get(f.rule_id, {})
-    rule_name_zh = str(rule_meta.get("name_zh") or "")
-    search_blob = f"{f.rule_id} {f.engine} {f.severity} {f.title} {rule_name_zh} {f.message} {f.location.format_short()}".lower()
+    t_zh, m_zh, s_zh = localize_finding(f, "zh")
+    search_blob = f"{f.rule_id} {f.engine} {f.severity} {f.title} {t_zh} {f.message} {m_zh} {f.location.format_short()}".lower()
     ev_html = _render_evidence_block(f)
     fix_html = (
         '<div class="fix-box"><span class="fix-label" data-i18n="suggestedFix">Suggested Fix</span>'
-        f'<span>{_esc(f.suggestion)}</span></div>'
+        f'<span class="js-fix-text">{_esc(f.suggestion)}</span></div>'
         if f.suggestion
         else ""
     )
-    zh_tag = f' <span class="rule-zh-tag" style="display:none">{_esc(rule_name_zh)}</span>' if rule_name_zh else ""
 
     return (
-        f'<article class="finding-card sev-{_esc(sev_low)}" '
+        f'<article class="finding-card sev-{_esc(sev_low)}" data-idx="{idx - 1}" '
         f'data-engine="{_esc(f.engine)}" data-severity="{_esc(f.severity)}" '
         f'data-search="{_esc(search_blob)}">'
         '<div class="card-top">'
         '<div class="card-badges">'
-        f'<span class="badge badge-{_esc(sev_low)}">{_esc(f.severity)}</span>'
+        f'<span class="badge badge-{_esc(sev_low)} js-sev-badge" data-sev="{_esc(f.severity)}">{_esc(f.severity)}</span>'
         f'<span class="badge badge-rule">{_esc(f.rule_id)}</span>'
         f'<span class="badge badge-engine" data-engine-label="{_esc(f.engine)}">{_esc(engine_label)}</span>'
         "</div>"
         f'<span class="card-loc">{_esc(f.location.format_short())}</span>'
         "</div>"
-        f'<h3 class="card-title"><span class="card-idx">#{idx}</span> {_esc(f.title)}{zh_tag}</h3>'
-        f'<p class="card-msg">{_esc(f.message)}</p>'
+        f'<h3 class="card-title"><span class="card-idx">#{idx}</span> <span class="js-title-text">{_esc(f.title)}</span></h3>'
+        f'<p class="card-msg js-msg-text">{_esc(f.message)}</p>'
         f"{ev_html}"
         f"{fix_html}"
         "</article>"
@@ -158,7 +156,17 @@ def render_html(report: AuditReport) -> str:
     circumference = 2 * 3.14159265 * 42
     dash_offset = circumference * (1.0 - score / 100.0)
 
-    md_checklist = render_markdown(report)
+    md_checklist_en = render_markdown(report, lang="en")
+    md_checklist_zh = render_markdown(report, lang="zh")
+    findings_i18n = []
+    for f in report.findings:
+        t_zh, m_zh, s_zh = localize_finding(f, "zh")
+        findings_i18n.append(
+            {
+                "en": {"title": f.title, "message": f.message, "suggestion": f.suggestion},
+                "zh": {"title": t_zh, "message": m_zh, "suggestion": s_zh},
+            }
+        )
     findings_by_engine = report.summary.get("findings_by_engine", {})
     cards_html = (
         "\n".join(_render_finding_card(i, f) for i, f in enumerate(report.findings, 1))
@@ -658,7 +666,8 @@ footer {{
   </footer>
 </div>
 
-<script id="mdChecklistPayload" type="application/json">{_safe_json_for_script(md_checklist)}</script>
+<script id="mdChecklistPayload" type="application/json">{_safe_json_for_script({"en": md_checklist_en, "zh": md_checklist_zh})}</script>
+<script id="findingsI18nPayload" type="application/json">{_safe_json_for_script(findings_i18n)}</script>
 <script>
 (function() {{
   var activeEngine = 'all';
@@ -745,6 +754,7 @@ footer {{
       suggestedFix: 'Suggested Fix',
       searchPlaceholder: 'Search rule ID, table, keyword...',
       engines: {{ math: 'Math & Stats', reconcile: '3-Way Reconcile', citations: 'Citations & Refs', hygiene: 'Format & Hygiene' }},
+      sevs: {{ CRITICAL: 'CRITICAL', WARNING: 'WARNING', INFO: 'INFO' }},
       verdicts: {{
         'REJECTED BY REVIEWER 0': 'REJECTED BY REVIEWER 0',
         'MAJOR REVISION': 'MAJOR REVISION',
@@ -769,14 +779,17 @@ footer {{
       suggestedFix: '修改建议',
       searchPlaceholder: '搜索规则编号、表格、关键词...',
       engines: {{ math: '表内算术', reconcile: '三方对账', citations: '图表与引文', hygiene: '排版与卫生' }},
+      sevs: {{ CRITICAL: '致命', WARNING: '警告', INFO: '提示' }},
       verdicts: {{
         'REJECTED BY REVIEWER 0': '审稿人 0 号拒稿',
-        'MAJOR REVISION': '大修 (MAJOR REVISION)',
-        'MINOR REVISION': '小修 (MINOR REVISION)',
-        'READY FOR REVIEWER 2': '可交审稿人 2 号'
+        'MAJOR REVISION': '建议大修',
+        'MINOR REVISION': '建议小修',
+        'READY FOR REVIEWER 2': '通过初审，可交审稿人 2 号'
       }}
     }}
   }};
+
+  var findingsI18n = JSON.parse(document.getElementById('findingsI18nPayload').textContent);
 
   function applyLang(lang) {{
     var t = I18N[lang] || I18N.en;
@@ -790,14 +803,26 @@ footer {{
       var k = el.getAttribute('data-engine-label');
       if (t.engines[k]) el.textContent = t.engines[k];
     }});
+    document.querySelectorAll('.js-sev-badge').forEach(function(el) {{
+      var s = el.getAttribute('data-sev');
+      if (t.sevs[s]) el.textContent = t.sevs[s];
+    }});
     var vb = document.getElementById('verdictBadge');
     if (vb) {{
       var vKey = vb.getAttribute('data-verdict');
       if (t.verdicts[vKey]) vb.textContent = t.verdicts[vKey];
     }}
     searchEl.placeholder = t.searchPlaceholder;
-    document.querySelectorAll('.rule-zh-tag').forEach(function(el) {{
-      el.style.display = (lang === 'zh') ? 'inline-block' : 'none';
+    cards.forEach(function(card) {{
+      var idx = parseInt(card.getAttribute('data-idx') || '-1', 10);
+      var entry = findingsI18n[idx] && findingsI18n[idx][lang];
+      if (!entry) return;
+      var tEl = card.querySelector('.js-title-text');
+      var mEl = card.querySelector('.js-msg-text');
+      var fEl = card.querySelector('.js-fix-text');
+      if (tEl) tEl.textContent = entry.title;
+      if (mEl) mEl.textContent = entry.message;
+      if (fEl) fEl.textContent = entry.suggestion;
     }});
   }}
 
@@ -826,7 +851,9 @@ footer {{
 
   var copyBtn = document.getElementById('copyMdBtn');
   copyBtn.addEventListener('click', function() {{
-    var md = JSON.parse(document.getElementById('mdChecklistPayload').textContent);
+    var curLang = document.documentElement.getAttribute('data-lang') === 'zh' ? 'zh' : 'en';
+    var mdMap = JSON.parse(document.getElementById('mdChecklistPayload').textContent);
+    var md = mdMap[curLang] || mdMap.en;
     if (navigator.clipboard && navigator.clipboard.writeText) {{
       navigator.clipboard.writeText(md).then(function() {{
         copyBtn.textContent = 'Copied Checklist!';

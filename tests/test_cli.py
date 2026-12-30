@@ -91,3 +91,40 @@ def test_cli_rules_subcommand_and_readiness_score_cap(capsys) -> None:
         findings=repeated,
     )
     assert report.readiness_score == 82
+
+
+def test_cli_full_chinese_localization_audit_rules_and_demo(tmp_path: Path, capsys) -> None:
+    md_path = tmp_path / "zh_test.md"
+    md_path.write_text("# 1. 测试\n\n此处待补充。\n", encoding="utf-8")
+    json_out = tmp_path / "zh.json"
+    md_out = tmp_path / "zh.md"
+    html_out = tmp_path / "zh.html"
+
+    code = main(
+        ["audit", str(md_path), "--lang", "zh", "--json", str(json_out), "--md", str(md_out), "--out", str(html_out), "--no-color"]
+    )
+    assert code == 2
+    term_out = capsys.readouterr().out
+    assert "审稿人 0 号拒稿" in term_out
+    assert "占位符" in term_out
+
+    payload = json.loads(json_out.read_text(encoding="utf-8"))
+    assert payload["language_hint"] == "zh"
+    assert "占位符" in payload["findings"][0]["title"]
+
+    md_text = md_out.read_text(encoding="utf-8")
+    assert "审阅修复清单" in md_text
+    assert "修改建议" in md_text
+
+    html_text = html_out.read_text(encoding="utf-8")
+    assert 'data-lang="zh"' in html_text
+    assert 'id="findingsI18nPayload"' in html_text
+
+    assert main(["rules", "--lang", "zh"]) == 0
+    rules_out = capsys.readouterr().out
+    assert "Reviewer0 规则目录" in rules_out
+    assert "合计/小计行或列加总错误" in rules_out
+
+    demo_dir = tmp_path / "zh_demo"
+    assert main(["demo", "--lang", "zh", "--out-dir", str(demo_dir), "--no-color"]) == 0
+    assert "审阅修复清单" in (demo_dir / "sample_reviewer0_checklist.md").read_text(encoding="utf-8")

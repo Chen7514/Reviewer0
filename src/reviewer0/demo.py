@@ -107,12 +107,18 @@ def create_demo_files(out_dir: str | Path) -> tuple[Path, Path]:
     return docx_path, csv_path
 
 
-def run_demo(out_dir: str | Path, *, generate_reports: bool = True) -> tuple[Path, Path, AuditReport]:
+def run_demo(
+    out_dir: str | Path,
+    *,
+    generate_reports: bool = True,
+    lang: str = "auto",
+) -> tuple[Path, Path, AuditReport]:
     """Create demo inputs and optionally write HTML, JSON, and Markdown audit outputs."""
     docx_path, csv_path = create_demo_files(out_dir)
     document = parse_document(docx_path)
     sources = load_data_sources([csv_path])
-    report = run_audit(document, sources, profile="academic")
+    resolved_lang = lang if lang in {"auto", "en", "zh"} else "auto"
+    report = run_audit(document, sources, profile="academic", lang=resolved_lang)  # type: ignore[arg-type]
 
     if generate_reports:
         target_dir = Path(out_dir)

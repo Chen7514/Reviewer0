@@ -2,6 +2,8 @@
 
 **Let Reviewer 0 roast your draft before Reviewer 2 does.**
 
+> **[简体中文文档 (README.zh-CN.md)](README.zh-CN.md)** — Full Simplified Chinese UI, terminal output, Markdown checklists, HTML report toggle, and `--lang zh` diagnostics supported!
+
 *Zero-API-key, local-first, deterministic auditor for academic manuscripts and financial/business reports.*
 
 [![CI](https://github.com/Chen7514/Reviewer0/actions/workflows/ci.yml/badge.svg)](https://github.com/Chen7514/Reviewer0/actions/workflows/ci.yml)
@@ -175,10 +177,10 @@ r0 audit <doc> \
 Other subcommands:
 - `r0 ui [--port 8765] [--no-open]` — Launch the localhost-only drag-and-drop web workbench.
 - `r0 mcp` — Start the native zero-dependency stdio JSON-RPC 2.0 MCP server.
-- `r0 demo [--out-dir ./reviewer0_demo] [--no-color]` — Generate sample `.docx` + `.csv` and audit outputs in seconds.
-- `r0 rules [--engine math|reconcile|citations|hygiene] [--json]` — Print the canonical 25-rule catalog.
+- `r0 demo [--out-dir ./reviewer0_demo] [--lang auto|en|zh] [--no-color]` — Generate sample `.docx` + `.csv` and audit outputs in seconds.
+- `r0 rules [--engine math|reconcile|citations|hygiene] [--lang en|zh] [--json]` — Print the canonical 25-rule catalog.
 
-*Note*: `--lang` overrides detected document language metadata (`language_hint`); diagnostic messages remain English in `v0.1.0`.
+*Note*: `--lang zh` outputs full Simplified Chinese diagnostic titles, messages, fix suggestions, terminal summaries, Markdown checklists, and HTML reports (`auto` follows detected document language).
 
 ---
 

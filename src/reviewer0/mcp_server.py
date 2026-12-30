@@ -58,6 +58,12 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "description": "Flag whether WARNING findings should mark the report as failed.",
                     "default": False,
                 },
+                "lang": {
+                    "type": "string",
+                    "enum": ["auto", "en", "zh"],
+                    "description": "Output language for diagnostics & checklist (auto, en, or zh).",
+                    "default": "auto",
+                },
             },
             "required": ["doc_path"],
             "additionalProperties": False,
@@ -202,6 +208,9 @@ def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         profile = _coerce_profile(arguments.get("profile", "auto"))
         verify_citations = bool(arguments.get("verify_citations", False))
         strict = bool(arguments.get("strict", False))
+        lang = str(arguments.get("lang", "auto"))
+        if lang not in {"auto", "en", "zh"}:
+            lang = "auto"
 
         doc = parse_document(doc_path)
         sources = load_data_sources(data_paths_raw) if data_paths_raw else []
@@ -210,6 +219,7 @@ def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             sources,
             profile=profile,
             verify_citations=verify_citations,
+            lang=lang,  # type: ignore[arg-type]
         )
         data = report.to_dict()
         data["passed"] = report.critical_count == 0 and (not strict or report.warning_count == 0)

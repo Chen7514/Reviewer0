@@ -170,9 +170,9 @@ r0 audit <文档> \
 - `2`：发现 `CRITICAL` 致命问题
 - `3`：输入或运行错误
 
-其他命令：`r0 ui [--port 8765] [--no-open]`（启动本机拖拽界面，内置「一键试玩示例」与中英文切换）、`r0 mcp`（启动原生 stdio MCP Server）、`r0 demo [--out-dir ./reviewer0_demo] [--no-color]`（一键生成样本与全套报告）、`r0 rules [--engine math|reconcile|citations|hygiene] [--json]`（查看 25 条规则清单）。
+其他命令：`r0 ui [--port 8765] [--no-open]`（启动本机拖拽界面，自动跟随中文浏览器并内置「一键试玩示例」）、`r0 mcp`（启动原生 stdio MCP Server）、`r0 demo [--out-dir ./reviewer0_demo] [--lang auto|en|zh] [--no-color]`（一键生成样本与全套报告）、`r0 rules [--engine math|reconcile|citations|hygiene] [--lang en|zh] [--json]`（查看 25 条中英双语规则清单）。
 
-*说明*：`--lang` 在 `v0.1.0` 仅覆盖报告的语言元数据（`language_hint`），诊断提示文案当前仍为英文。
+*中文支持说明*：传入 `--lang zh` 即可在终端、JSON、Markdown 修复清单及单文件 HTML 报告中输出**全中文诊断标题、详细说明与修改建议**；`--lang auto` 会自动跟随文档语言。
 
 ---
 
