@@ -12,7 +12,7 @@
 ![Zero API Key](https://img.shields.io/badge/LLM_API_Key-None-brightgreen)
 ![MCP Ready](https://img.shields.io/badge/MCP-stdio_read--only-informational)
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [Blueprint](PROJECT_BLUEPRINT.md) · [Examples](examples/README.md) · [Changelog](CHANGELOG.md)
+[English](https://github.com/Chen7514/Reviewer0/blob/master/README.md) · [简体中文](https://github.com/Chen7514/Reviewer0/blob/master/README.zh-CN.md) · [Blueprint](https://github.com/Chen7514/Reviewer0/blob/master/PROJECT_BLUEPRINT.md) · [Examples](https://github.com/Chen7514/Reviewer0/blob/master/examples/README.md) · [Changelog](https://github.com/Chen7514/Reviewer0/blob/master/CHANGELOG.md)
 
 ---
 
@@ -21,20 +21,20 @@ Reviewer0 (`reviewer0`, CLI alias `r0`) checks your `.docx` or `.md` draft—alo
 No LLM API key. No tokens. No cloud upload. Every finding is backed by exact `Decimal` arithmetic, OOXML inspection, and verifiable evidence.
 
 <p align="center">
-  <img src="assets/demo.gif" alt="Reviewer0 8-second demo: local workbench, audit report, 3-way reconcile diff, dark mode, and bilingual EN/ZH UI" width="92%" />
+  <img src="https://raw.githubusercontent.com/Chen7514/Reviewer0/master/assets/demo.gif" alt="Reviewer0 8-second demo: local workbench, audit report, 3-way reconcile diff, dark mode, and bilingual EN/ZH UI" width="92%" />
 </p>
 
 <details>
 <summary><b>Preview static screenshots (light mode, dark mode &amp; local drag-and-drop workbench)</b></summary>
 <br />
 <p align="center">
-  <img src="assets/report_preview.png" alt="Reviewer0 self-contained HTML audit report (light mode)" width="90%" />
+  <img src="https://raw.githubusercontent.com/Chen7514/Reviewer0/master/assets/report_preview.png" alt="Reviewer0 self-contained HTML audit report (light mode)" width="90%" />
 </p>
 <p align="center">
-  <img src="assets/report_preview_dark.png" alt="Reviewer0 self-contained HTML audit report (dark mode)" width="90%" />
+  <img src="https://raw.githubusercontent.com/Chen7514/Reviewer0/master/assets/report_preview_dark.png" alt="Reviewer0 self-contained HTML audit report (dark mode)" width="90%" />
 </p>
 <p align="center">
-  <img src="assets/workbench_ui.png" alt="Reviewer0 localhost-only drag-and-drop web workbench" width="90%" />
+  <img src="https://raw.githubusercontent.com/Chen7514/Reviewer0/master/assets/workbench_ui.png" alt="Reviewer0 localhost-only drag-and-drop web workbench" width="90%" />
 </p>
 </details>
 
@@ -245,4 +245,4 @@ CI runs the same checks across Ubuntu, Windows, and macOS on Python 3.11, 3.12, 
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/Chen7514/Reviewer0/blob/master/LICENSE)
