@@ -13,6 +13,8 @@
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 ![Zero API Key](https://img.shields.io/badge/LLM_API_Key-None-brightgreen)
 ![MCP Ready](https://img.shields.io/badge/MCP-stdio_read--only-informational)
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-chen7514-reviewer0-575cfc64/badge.svg)](https://www.tensorblock.co/mcp/servers/github-chen7514-reviewer0-575cfc64)
+
 
 [简体中文](https://github.com/Chen7514/Reviewer0/blob/master/README.md) · [English](https://github.com/Chen7514/Reviewer0/blob/master/README_EN.md) · [Blueprint](https://github.com/Chen7514/Reviewer0/blob/master/PROJECT_BLUEPRINT.md) · [Examples](https://github.com/Chen7514/Reviewer0/blob/master/examples/README.md) · [Changelog](https://github.com/Chen7514/Reviewer0/blob/master/CHANGELOG.md)
 
