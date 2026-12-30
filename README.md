@@ -1,10 +1,12 @@
-# Reviewer0
+# Reviewer0（审稿人 0 号）
 
-**Let Reviewer 0 roast your draft before Reviewer 2 does.**
+**在「审稿人 2 号」挑刺之前，让本地「审稿人 0 号」先把你的论文与研报拷打一遍。**
 
-> **[简体中文文档 (README.zh-CN.md)](README.zh-CN.md)** — Full Simplified Chinese UI, terminal output, Markdown checklists, HTML report toggle, and `--lang zh` diagnostics supported!
+*Let Reviewer 0 roast your draft before Reviewer 2 does.*
 
-*Zero-API-key, local-first, deterministic auditor for academic manuscripts and financial/business reports.*
+*零 API Key、本地优先、100% 确定性的学术论文与金融/商业报告全自动审阅台。*
+
+> **🌍 English Documentation: [README_EN.md](README_EN.md)** — Zero-API-key, local-first deterministic auditor for academic manuscripts & financial reports (`pip install reviewer0` · 25 deterministic rules · 4 read-only MCP tools rated **A** on Glama).
 
 [![PyPI](https://img.shields.io/pypi/v/reviewer0)](https://pypi.org/project/reviewer0/)
 [![CI](https://github.com/Chen7514/Reviewer0/actions/workflows/ci.yml/badge.svg)](https://github.com/Chen7514/Reviewer0/actions/workflows/ci.yml)
@@ -14,62 +16,62 @@
 ![Zero API Key](https://img.shields.io/badge/LLM_API_Key-None-brightgreen)
 ![MCP Ready](https://img.shields.io/badge/MCP-stdio_read--only-informational)
 
-[English](https://github.com/Chen7514/Reviewer0/blob/master/README.md) · [简体中文](https://github.com/Chen7514/Reviewer0/blob/master/README.zh-CN.md) · [Blueprint](https://github.com/Chen7514/Reviewer0/blob/master/PROJECT_BLUEPRINT.md) · [Examples](https://github.com/Chen7514/Reviewer0/blob/master/examples/README.md) · [Changelog](https://github.com/Chen7514/Reviewer0/blob/master/CHANGELOG.md)
+[简体中文](README.md) · [English](README_EN.md) · [架构蓝图](PROJECT_BLUEPRINT.md) · [示例样本](examples/README.md) · [更新日志](CHANGELOG.md)
 
 ---
 
-Reviewer0 (`reviewer0`, CLI alias `r0`) checks your `.docx` or `.md` draft—alongside optional `.csv` / `.tsv` / `.xlsx` / `.json` source tables—and exposes the mistakes that survive spellcheck and human fatigue: **table totals that don't add up, prose numbers that contradict tables or raw CSVs, flipped signs, 100× percent slips, unit-conversion blunders (`bps` vs `%`, `万元` vs `亿元`), dangling citations, leftover red/blue draft text, unaccepted Word tracked changes, and non-three-line academic tables.**
+Reviewer0（命令 `reviewer0`，短别名 `r0`）支持拖入 `.docx` 或 `.md` 文稿及可选的 `.csv` / `.tsv` / `.xlsx` / `.json` 源数据表，数秒内精准揪出拼写检查和熬夜肉眼最容易漏掉的致命翻车点：**合计行算错、正文与表格或原始 CSV 数字打架、涨跌方向/正负号写反、百分比差 100 倍、单位换算事故（`bps` vs `%`、`万元` vs `亿元`）、断链图表与缺失引文、Word 残留蓝字/红字/荧光高亮/未接受修订、以及非标准学术三线表。**
 
-No LLM API key. No tokens. No cloud upload. Every finding is backed by exact `Decimal` arithmetic, OOXML inspection, and verifiable evidence.
+无需任何大模型 API Key，不烧 Token，未发表论文与机密研报**不出本机**。每一条报错都基于 `Decimal` 精确算术与 Word 底层 OOXML 解析，有据可查、可复现。
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Chen7514/Reviewer0/master/assets/demo.gif" alt="Reviewer0 8-second demo: local workbench, audit report, 3-way reconcile diff, dark mode, and bilingual EN/ZH UI" width="92%" />
+  <img src="https://raw.githubusercontent.com/Chen7514/Reviewer0/master/assets/demo.gif" alt="Reviewer0 8 秒演示：本地工作台、审阅报告、三方对账 Diff、深色模式与中英文切换" width="92%" />
 </p>
 
 <details>
-<summary><b>Preview static screenshots (light mode, dark mode &amp; local drag-and-drop workbench)</b></summary>
+<summary><b>查看静态截图（浅色模式、深色模式与本地拖拽工作台）</b></summary>
 <br />
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Chen7514/Reviewer0/master/assets/report_preview.png" alt="Reviewer0 self-contained HTML audit report (light mode)" width="90%" />
+  <img src="https://raw.githubusercontent.com/Chen7514/Reviewer0/master/assets/report_preview.png" alt="Reviewer0 单文件交互式 HTML 审阅报告（浅色模式）" width="90%" />
 </p>
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Chen7514/Reviewer0/master/assets/report_preview_dark.png" alt="Reviewer0 self-contained HTML audit report (dark mode)" width="90%" />
+  <img src="https://raw.githubusercontent.com/Chen7514/Reviewer0/master/assets/report_preview_dark.png" alt="Reviewer0 单文件交互式 HTML 审阅报告（深色模式）" width="90%" />
 </p>
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Chen7514/Reviewer0/master/assets/workbench_ui.png" alt="Reviewer0 localhost-only drag-and-drop web workbench" width="90%" />
+  <img src="https://raw.githubusercontent.com/Chen7514/Reviewer0/master/assets/workbench_ui.png" alt="Reviewer0 本地拖拽工作台（仅监听本机回环地址）" width="90%" />
 </p>
 </details>
 
 ---
 
-## Why Reviewer0? (vs. Existing Tools)
+## 为什么做 Reviewer0？（与现有工具对比）
 
-Existing tools cover fragmented slices of the problem—and either force manual cell coordinates or send unpublished drafts to paid LLM APIs:
+现有开源工具大多各自只覆盖一小块，要么需要手工填 Excel 单元格坐标，要么把未发表稿件上传给付费大模型：
 
-| Capability | Citation checkers (e.g. DOI-only tools) | Manual numeric scripts (CSV mapping) | LLM prompt skills | **Reviewer0** |
+| 核心能力 | 纯引文核验工具（仅查 DOI） | 手工数字核对脚本 | LLM Prompt 技能包 | **Reviewer0** |
 |---|:---:|:---:|:---:|:---:|
-| Reads `.docx` (incl. OOXML colors, shading, track changes) & `.md` | Partial (mostly PDF) | No | Usually text-only | **Yes** |
-| Auto-checks table arithmetic, shares, `p` vs stars, `coef / SE` | No | Manual coordinates | Hallucination-prone | **Yes (deterministic)** |
-| **3-way reconciliation**: Prose ↔ Table ↔ CSV/XLSX/JSON | No | Manual mapping | Unreliable arithmetic | **Yes (automatic)** |
-| Catches sign flips, 100× `%` slips, `bps`/`%`, `万元`/`亿元` | No | No | Inconsistent | **Yes** |
-| Cross-refs, bibliography pairing & duplicate detection | Partial | No | Yes | **Yes** |
-| Opt-in zero-key CrossRef / arXiv / OpenAlex lookup + SQLite cache | Yes | No | Needs key | **Yes** |
-| **Zero API key & 100% offline-capable (private drafts stay local)** | Usually needs LLM | Yes | No | **Yes** |
-| Native CLI + Drag-and-drop UI + Read-only MCP Server | Rarely | No | Prompt only | **Yes** |
-| First-class English + Chinese (`表/图/合计/占比/张三等`) support | Weak | Weak | Partial | **Yes** |
+| 解析 `.docx`（含底层颜色/底纹/修订/批注）与 `.md` | 偏弱（多为 PDF） | 不支持 | 多为纯文本 | **支持** |
+| 自动校验表内合计、占比、`p` 值星号、`coef / SE` | 不支持 | 需手写坐标 | 容易幻觉算错 | **支持（确定性）** |
+| **三方自动对账**：正文 ↔ 表格 ↔ CSV/XLSX/JSON | 不支持 | 需手工映射 | 算术不可靠 | **支持（全自动）** |
+| 捕获正负号写反、100× 百分比、`bps`/`%`、`万元`/`亿元` | 不支持 | 不支持 | 不稳定 | **支持** |
+| 图表断链/跳号、引文双向配对与文献去重 | 部分 | 不支持 | 支持 | **支持** |
+| 可选零 Key 查 CrossRef / arXiv / OpenAlex + SQLite 缓存 | 支持 | 不支持 | 需 Key | **支持** |
+| **零 API Key、完全离线可用（隐私稿件不出本机）** | 常需 LLM | 支持 | 不支持 | **支持** |
+| CLI + 本地拖拽网页 + 原生只读 MCP Server | 极少 | 不支持 | 仅 Prompt | **支持** |
+| 原生中英文双语（`表/图/合计/占比/百分点/张三等`） | 较弱 | 较弱 | 一般 | **支持** |
 
-### Why Not Just Ask an LLM to Review My Draft?
+### 等等——现在直接让 AI 审查不就行了吗？
 
-1. **AI coding didn't replace `pytest` or `ruff`—it made them more essential.** The more people draft papers and reports with LLMs, the more subtle numeric mismatches, flipped signs, and hallucinated citations sneak in. Reviewer0 is the deterministic linter / quality gate for manuscripts.
-2. **Exhaustive checks vs. probabilistic attention.** Reviewer0 runs in **< 1 second**, uses **0 tokens**, scans every cell, citation, and rule deterministically, and returns the exact same evidence 100 times out of 100.
-3. **Sees what chat uploads miss—and keeps drafts private.** Native OOXML inspection catches unaccepted `<w:ins>`/`<w:del>` tracked changes, leftover red/blue draft text, highlights, and three-line table borders—while keeping unpublished papers and confidential reports **100% offline on disk**.
-4. **Built to pair *with* AI, not compete with it.** Let LLMs handle novelty, argumentation, and prose polish; let Reviewer0 (or let your AI agent call `r0 mcp` directly) catch every hard arithmetic, reconciliation, citation, and formatting defect before submission.
+1. **AI 写代码没有淘汰 `pytest` 和 `ruff`，反而让它们更重要。** 用大模型辅助写论文和研报越普遍，越容易出现数字张冠李戴、正负号反转与捏造引文。Reviewer0 就是文稿领域的确定性 linter / 质检门禁。
+2. **全量穷举 vs. 概率注意力。** `< 1 秒`、**0 Token** 扫完每个单元格、每条引文与每条规则，跑 100 次结果完全一致，不偷懒、无幻觉。
+3. **看见聊天框看不见的底层雷区，且稿件不出本机。** 原生解析 Word OOXML，抓出未接受修订（`<w:ins>`/`<w:del>`）、残留红蓝草稿字、荧光高亮与三线表边框；未发表论文与机密研报 **100% 本地离线处理**。
+4. **不是替代 AI，而是和 AI 配合。** 让大模型负责创新性、论证逻辑与文笔润色；让 Reviewer0（或通过 `r0 mcp` 让 AI Agent 自己调用）在交稿前 1 秒清零全部数值、引用与格式硬伤。
 
 ---
 
-## 3-Line Quickstart
+## 3 行命令快速上手
 
-Install from PyPI in one line (runtime installs only two lightweight pure-Python packages: `python-docx` and `openpyxl`—no `pandas`, `numpy`, or `torch`):
+一行命令直接从 PyPI 安装（运行时仅安装 `python-docx` 与 `openpyxl` 两个轻量纯 Python 包，零 `pandas`/`numpy`/`torch` 臃肿依赖）：
 
 ```bash
 pip install reviewer0
@@ -77,97 +79,95 @@ r0 demo --out-dir ./reviewer0_demo
 r0 audit your_paper.docx --data results.csv --out report.html
 ```
 
-Or try it with zero install using `uvx`: `uvx --from reviewer0 r0 demo` (switch global default language to Simplified Chinese anytime with `r0 lang zh`).
+也可以免安装直接体验：`uvx --from reviewer0 r0 demo`（运行 `r0 lang zh` 可全局切换为简体中文）。
 
-Or launch the **localhost-only drag-and-drop workbench** (includes a **Try Built-in Demo** button and live **EN / 中文** toggle; binds strictly to loopback):
+或者直接启动**本机拖拽工作台**（浏览器拖入 Word + CSV 即可体检，仅绑定本机回环地址）：
 
 ```bash
 r0 ui
 ```
 
-Generated HTML reports also work completely offline with **EN / 中文 live toggle**, **clickable severity stat cards**, **Print / PDF export**, and one-click Markdown checklist copy.
+### `r0 demo` 真实抓错演示（`examples/sample_report.docx` + `sample_metrics.csv`）
 
-### Real Catches From `r0 demo` (`examples/sample_report.docx` + `sample_metrics.csv`)
+运行 `r0 audit examples/sample_report.docx --data examples/sample_metrics.csv --out report.html`，当场判决 **`REJECTED BY REVIEWER 0`（0/100 分）**，命中 **14 处问题（覆盖 12 条规则：9 `CRITICAL`、4 `WARNING`、1 `INFO`）**：
 
-Running `r0 audit examples/sample_report.docx --data examples/sample_metrics.csv --out report.html` immediately returns **`REJECTED BY REVIEWER 0` (Score 0/100)** with **14 exact findings across 12 rules** (9 `CRITICAL`, 4 `WARNING`, 1 `INFO`):
-
-| Severity | Rule | Real Defect Caught |
+| 严重度 | 规则编号 | 命中的真实缺陷 |
 |---|---|---|
-| `CRITICAL` | `MATH-001` | Table 2 `Total` row for `Revenue` reports `230`, but constituent rows sum to `215` (diff `+15`). |
-| `CRITICAL` | `MATH-003` | Cell `0.082**` has 2 stars, contradicting table legend (`* p<0.10, ** p<0.05, *** p<0.01`). |
-| `CRITICAL` | `RECON-001` | Prose reports RF RMSE `0.121`, while Table 1 reports `0.159`. |
-| `CRITICAL` | `RECON-003` | Prose writes RF Accuracy `0.852%` — a 100× scale slip vs. Table 1 (`85.2%`). |
-| `CRITICAL` | `RECON-005` | Table 1 `(RF, RMSE)` reports `0.159`, conflicting with `sample_metrics.csv` (`0.121`). |
-| `CRITICAL` | `RECON-007` | Prose writes `2.5%` for `North` spread, while Table 2 declares unit `bps` (`2.5`, 100× factor). |
-| `CRITICAL` | `CITE-001` | Prose in P5 references `Table 4`, which does not exist in the document. |
-| `CRITICAL` | `CITE-003` | In-text citation `[3]` missing from References (only 2 entries). |
-| `CRITICAL` | `STYLE-003` | Leftover draft placeholder `TBD` detected in P6. |
-| `WARNING` | `CITE-003` | Reference `#2` (`Lee, K., 2022`) listed in bibliography but never cited in text. |
-| `WARNING` | `STYLE-001` | Leftover yellow highlight and red draft text (`#C00000`) in P6 (2 findings). |
-| `WARNING` | `STYLE-002` | Academic profile flags vertical border and blue cell shading (`#D9E2F3`) in Table 1. |
-| `INFO` | `CITE-005` | Bibliography composition: 2 EN (100%), 0 ZH (0%), 2/2 recent 5 years. |
+| `CRITICAL` | `MATH-001` | 表 2 `Revenue` 的 `Total` 行写着 `230`，但明细相加只有 `215`（差 `+15`）。 |
+| `CRITICAL` | `MATH-003` | 单元格 `0.082**` 标了两颗星，与表注（`* p<0.10, ** p<0.05, *** p<0.01`）矛盾。 |
+| `CRITICAL` | `RECON-001` | 正文写 RF 的 RMSE 为 `0.121`，但表 1 里写的是 `0.159`。 |
+| `CRITICAL` | `RECON-003` | 正文把 RF 准确率写成 `0.852%`，与表 1 的 `85.2%` 相差 100 倍。 |
+| `CRITICAL` | `RECON-005` | 表 1 的 `(RF, RMSE)` 为 `0.159`，与外部 `sample_metrics.csv`（`0.121`）冲突。 |
+| `CRITICAL` | `RECON-007` | 正文把 `North` 利差写成 `2.5%`，但表 2 声明单位为 `bps`（`2.5`，量级差 100 倍）。 |
+| `CRITICAL` | `CITE-001` | 正文 P5 引用了 `Table 4`，但全文根本没有表 4。 |
+| `CRITICAL` | `CITE-003` | 正文引用了 `[3]`，但末尾参考文献只有 2 条。 |
+| `CRITICAL` | `STYLE-003` | 第 P6 段残留占位符 `TBD`。 |
+| `WARNING` | `CITE-003` | 文献 `#2`（`Lee, K., 2022`）列在参考文献中但正文从未引用。 |
+| `WARNING` | `STYLE-001` | 第 P6 段残留黄色荧光高亮与红色草稿批注文字（`#C00000`，共 2 条）。 |
+| `WARNING` | `STYLE-002` | 学术模式下揪出表 1 违反三线表规范（多余竖线边框与 `#D9E2F3` 蓝色底纹）。 |
+| `INFO` | `CITE-005` | 文献构成汇总：英文 2 篇（100%）、中文 0 篇（0%），近 5 年占比 2/2。 |
 
 ---
 
-## 25 Deterministic Rules Across 4 Engines
+## 4 大引擎、25 条确定性审阅规则
 
-Run `r0 audit` with `--profile auto|academic|business|general`. Academic-specific checks like `STYLE-002` (three-line tables) activate only under `academic` (or when `auto` detects academic cues such as Abstract/References/significance legends), so corporate reports don't get noisy false alarms.
+通过 `--profile auto|academic|business|general` 自动匹配检查强度。学术专属约束（如 `STYLE-002` 三线表检查）仅在 `academic` 或 `auto` 识别出论文特征（摘要、参考文献、回归表注等）时开启，避免误伤正常的商业报告。
 
-### Engine 1 · Table Arithmetic & Statistical Self-Consistency (`MATH-001`–`MATH-007`)
-- `MATH-001`: Multi-panel `Total` / `Subtotal` / `合计` / `小计` row & column arithmetic (with `Decimal` rounding drift tolerance).
-- `MATH-002`: Share/weight column sum ≠ `100%` (or `1.0`); exempts cumulative, growth, and multi-select survey tables.
-- `MATH-003`: `p`-value vs. significance stars mismatch (parses custom table-note legends).
-- `MATH-004`: Derived `YoY` / `QoQ` / `pp` (`百分点`) change mismatch against Base and Current columns.
-- `MATH-005`: Impossible statistical bounds (`Min > Median/Mean/Max`, negative `SD`/`RMSE`/`MAE`, `|r| > 1`, `R² > 1`, `Adj R² > R²`, `p ∉ [0, 1]`).
-- `MATH-006`: Inconsistent decimal precision within metric columns (ignores integer count/ID columns).
-- `MATH-007`: Regression `|coef / SE|` vs. reported `t`-stat and significance stars (exempts notes declaring `t`-stats or `p`-values in parentheses).
+### 引擎 1 · 表内算术与统计自洽（`MATH-001` ~ `MATH-007`）
+- `MATH-001`：多面板分块验算 `Total` / `Subtotal` / `合计` / `小计` 行与列（内置 `Decimal` 舍入容差）。
+- `MATH-002`：占比/权重列加总 ≠ `100%`（或 `1.0`），自动豁免累计列、增速列和多选题问卷表。
+- `MATH-003`：`p` 值与显著性星号矛盾（自动解析表注中的自定义星号图例）。
+- `MATH-004`：同比/环比/增幅及百分点（`pp` / `百分点`）衍生列重算校验。
+- `MATH-005`：不可能的统计边界（`Min > Median/Mean/Max`、负 `SD`/`RMSE`/`MAE`、`|r| > 1`、`R² > 1`、`Adj R² > R²`、`p ∉ [0, 1]`）。
+- `MATH-006`：同列小数位数不统一提示（自动忽略样本量、年份、序号等整数列）。
+- `MATH-007`：回归表 `|coef / SE|` 与报告的 `t` 值及星号核对（自动豁免表注声明括号内为 `t` 值或 `p` 值的表格）。
 
-### Engine 2 · Prose ↔ Table ↔ Source Data Three-Way Reconciliation (`RECON-001`–`RECON-007`)
-- `RECON-001`: Prose value conflicts with referenced table (`Table X` / `表 X` / `如上表`), masking years, dates, citations, and digits inside entity labels like `沪深300`.
-- `RECON-002`: Sign flip or directional verb reversal (`rose`/`fell`, `上升`/`下降`) contradicting table signs (exempts negated clauses like `did not increase` / `未下降`).
-- `RECON-003`: 100× percent scale slip (`0.852%` vs `85.2%`), while allowing valid `0.852 ↔ 85.2%` decimal-to-percent display.
-- `RECON-004`: Sample size (`N`) contradictions scoped by bucket (`total` vs `train`/`test`/`val`/`sub`, `obs` vs `entity`) and checked against raw dataset row counts.
-- `RECON-005`: Document table vs. `.csv`/`.tsv`/`.xlsx`/`.json` cell-by-cell alignment AND automatic descriptive-statistics recomputation (`Mean`, `SD`, `Min`, `Median`, `Max`, `N`).
-- `RECON-006`: Off-by-one rounding slip (`12.36% → 12.3%` warns, while valid `12.34% → 12.3%` passes).
-- `RECON-007`: Unit/magnitude scale slips (`bps` vs `%`, `万元` vs `亿元`, `M` vs `B`), while passing valid conversions (`12500万元 → 1.25亿元`).
+### 引擎 2 · 正文 ↔ 表格 ↔ 源数据三方对账（`RECON-001` ~ `RECON-007`）
+- `RECON-001`：正文引述数值与对应表格（`Table X` / `表 X` / `如上表`）冲突检测；自动屏蔽年份、日期、引文号及 `沪深300` 等实体标签内嵌数字。
+- `RECON-002`：正负号写反与涨跌动词方向反转（`上升`/`增长` vs `下降`/`降低`），豁免否定句（如 `未下降` / `did not increase`）。
+- `RECON-003`：百分比 100 倍量级错误（`0.852%` vs `85.2%`），同时放行合法小数-百分比换算（`0.852 ↔ 85.2%`）。
+- `RECON-004`：样本量 `N` 前后一致性核对（隔离总样本、训练集、测试集、验证集、子样本与公司数/观测值口径），并与原始数据集行数比对。
+- `RECON-005`：文档表格与外部 `.csv`/`.tsv`/`.xlsx`/`.json` 自动行列对齐核对，并支持基于原始列数据自动重算描述性统计表（均值、标准差、最小、中位数、最大、`N`）。
+- `RECON-006`：精准区分“合法粗略四舍五入”（`12.34% → 12.3%` 放行）与“错位进位/截断”（`12.36% → 12.3%` 报 `WARNING`）。
+- `RECON-007`：单位/量级转换事故（`bps` vs `%`、`万元` vs `亿元`、`M` vs `B`），放行正确换算（如 `12500万元 → 1.25亿元`）。
 
-### Engine 3 · Cross-References & Citation Integrity (`CITE-001`–`CITE-006`)
-- `CITE-001`: Dangling `Table`/`Figure`/`表`/`图` references (supports Appendix IDs like `Table A1` / `表 A1`).
-- `CITE-002`: Numbering gaps, duplicate caption IDs, and orphan floats never cited in prose.
-- `CITE-003`: Bidirectional pairing for numeric (`[1]`, `[2-5]`) and EN/ZH author-year citations (`Smith (2024)`, `张三等（2023）`), stripping Chinese leading prepositions (`基于`/`参考`) and masking code/math/array indexing (`arr[1]`).
-- `CITE-004`: **Opt-in** zero-key online lookup (`--verify-citations`) via CrossRef, arXiv, and OpenAlex with local SQLite caching and graceful offline fallback.
-- `CITE-005`: Missing publication year / truncated entries + EN/ZH & recent-5-year composition summary.
-- `CITE-006`: Duplicate bibliography entries by DOI or normalized `(title, year)`.
+### 引擎 3 · 交叉引用与参考文献完整性（`CITE-001` ~ `CITE-006`）
+- `CITE-001`：断链图表引用检测（支持附录编号如 `Table A1` / `表 A1`）。
+- `CITE-002`：图表编号跳号、重复编号与从未被正文引用的孤儿图表检测。
+- `CITE-003`：数字引文（`[1]`、`[2-5]`）与中英作者-年份引文（`Smith (2024)`、`张三等（2023）`）双向配对；自动剥离“基于/参考”等中文前置介词，并屏蔽代码块、公式与数组下标 `arr[1]`。
+- `CITE-004`：**可选**零 Key 联网文献核验（`--verify-citations`），对接 CrossRef / arXiv / OpenAlex 免费公共接口，内置本地 SQLite 缓存与断网优雅降级。
+- `CITE-005`：缺失年份/残缺文献体检，输出中英文占比与近 5 年文献占比统计。
+- `CITE-006`：重复 DOI 或归一化（标题 + 年份）重复文献检测。
 
-### Engine 4 · Pre-Submission Formatting & Document Hygiene (`STYLE-001`–`STYLE-005`)
-- `STYLE-001`: OOXML inspection for leftover red/blue draft text (exempts headings, hyperlinks, and uniform theme colors), highlights, shading, unaccepted `<w:ins>`/`<w:del>` tracked changes, and unresolved comments.
-- `STYLE-002`: Academic three-line table checks (vertical borders and colored cell shading; `academic` profile only).
-- `STYLE-003`: Residual placeholders (`TBD`, `TODO`, `FIXME`, `待补充`, `[此处插图]`) and broken Word cross-reference fields (`Error! Reference source not found.`).
-- `STYLE-004`: Skipped heading levels (`H1 → H3`) and duplicate numbered section prefixes (`2.1` twice).
-- `STYLE-005`: Unclosed brackets and stray ASCII punctuation inside Chinese sentences (exempts lists, URLs, decimals, and code).
+### 引擎 4 · 交稿前排版与文档卫生（`STYLE-001` ~ `STYLE-005`）
+- `STYLE-001`：深挖 Word OOXML，抓出残留红/蓝草稿字（豁免标题、超链接与统一主题色）、荧光高亮、底纹、未接受修订（`<w:ins>`/`<w:del>`）和未删批注。
+- `STYLE-002`：学术三线表违规检测（多余竖线边框、底纹；仅 `academic` 模式启用）。
+- `STYLE-003`：残留占位符（`TBD`、`TODO`、`FIXME`、`待补充`、`[此处插图]`）及 Word 域报错（`错误!未找到引用源`）。
+- `STYLE-004`：标题层级跳级（`H1 → H3`）与重复章节编号（两个 `2.1`）。
+- `STYLE-005`：未闭合括号及中文句内误用英文逗号/句号（豁免列表项、URL、小数与代码）。
 
 ---
 
-## Reproducible Benchmark (60 Bilingual Manuscripts)
+## 可复现评测基准（60 份中英双语样本）
 
-Reviewer0 ships with a deterministic synthetic benchmark (`python -m benchmarks.evaluate`, seed `42`) covering **45 planted-fault manuscripts** across all **24 offline rules** plus **15 tricky clean negative-control manuscripts** (multi-panel totals, multi-select surveys, parenthesized `t`-stats, negated verbs, valid rounding, train/test `N` splits, valid Chinese unit conversions, corporate shaded headers under `auto` profile, etc.):
+项目内置确定性合成评测套件（`python -m benchmarks.evaluate`，`seed=42`），包含 **45 份埋雷故障文档**（覆盖全部 **24 条离线规则**）和 **15 份高难度干净对照文档**（多面板合计、多选题豁免、括号 `t` 值豁免、否定句、合法舍入、训练/测试集 `N` 拆分、中文 `12500万元 → 1.25亿元` 换算、商业蓝底表头自动豁免等）：
 
-| Metric | Result | Release Gate |
+| 指标 | 实测结果 | 发布门槛 |
 |---|---:|---:|
-| **Precision** | **100.00%** (49 TP / 0 FP) | ≥ 92.0% |
-| **Recall** | **100.00%** (49 TP / 0 FN) | ≥ 90.0% |
-| **F1 Score** | **100.00%** | — |
-| **Clean Control False-Positive Rate** | **0.00%** (0 / 15) | ≤ 5.0% |
+| **Precision（精确率）** | **100.00%**（49 TP / 0 FP） | ≥ 92.0% |
+| **Recall（召回率）** | **100.00%**（49 TP / 0 FN） | ≥ 90.0% |
+| **F1 分数** | **100.00%** | — |
+| **干净对照误报率（Clean FPR）** | **0.00%**（0 / 15） | ≤ 5.0% |
 
-*Honesty note*: These metrics come from Reviewer0's reproducible **synthetic** 60-manuscript planted-fault suite (stored in `benchmarks/latest_results.json`) and test the 24 offline rules. Real-world manuscripts are messier—if you find a false positive or missed catch on a real paper, please open an issue with a minimal anonymized snippet so we can add it to the regression corpus. The opt-in online rule (`CITE-004`) is covered separately via mocked HTTP, SQLite cache, and offline fallback tests in `tests/test_citations.py`.
+*透明说明*：上述指标来自本仓库可复现的**合成** 60 份埋雷评测集（完整明细见 `benchmarks/latest_results.json`），覆盖 24 条离线规则；真实世界论文与研报格式更复杂，欢迎提交脱敏复现片段一起扩充回归集。可选联网规则 `CITE-004` 通过模拟 HTTP、SQLite 缓存与断网降级测试单独覆盖（`tests/test_citations.py`）。
 
 ---
 
-## CLI Reference & Exit Codes
+## CLI 与退出码
 
 ```bash
-r0 audit <doc> \
-  [--data <file1.csv> <file2.xlsx> ...] \
+r0 audit <文档> \
+  [--data <数据1.csv> <数据2.xlsx> ...] \
   [--profile auto|academic|business|general] \
   [--lang auto|en|zh] \
   [--verify-citations] \
@@ -178,34 +178,25 @@ r0 audit <doc> \
   [--no-color]
 ```
 
-| Exit Code | Meaning |
-|---:|---|
-| `0` | Clean (or `INFO` / non-strict `WARNING` only) |
-| `1` | `WARNING` findings present with `--strict` |
-| `2` | One or more `CRITICAL` findings detected |
-| `3` | Input or runtime error |
+- `0`：通过（或仅含 `INFO` / 非严格模式 `WARNING`）
+- `1`：开启 `--strict` 时发现 `WARNING`
+- `2`：发现 `CRITICAL` 致命问题
+- `3`：输入或运行错误
 
-Other subcommands:
-- `r0 ui [--port 8765] [--no-open]` — Launch the localhost-only drag-and-drop web workbench.
-- `r0 mcp` — Start the native zero-dependency stdio JSON-RPC 2.0 MCP server.
-- `r0 demo [--out-dir ./reviewer0_demo] [--lang auto|en|zh] [--no-color]` — Generate sample `.docx` + `.csv` and audit outputs in seconds.
-- `r0 rules [--engine math|reconcile|citations|hygiene] [--lang en|zh] [--json]` — Print the canonical 25-rule catalog.
-- `r0 lang [auto|en|zh]` — View or persist the global default language across CLI, `--help`, HTML reports, Web UI, and MCP (also overridable via `REVIEWER0_LANG`).
+其他命令：`r0 ui [--port 8765] [--no-open]`（启动本机拖拽界面，自动跟随中文浏览器并内置「一键试玩示例」）、`r0 mcp`（启动原生 stdio MCP Server）、`r0 demo [--out-dir ./reviewer0_demo] [--lang auto|en|zh] [--no-color]`（一键生成样本与全套报告）、`r0 rules [--engine math|reconcile|citations|hygiene] [--lang en|zh] [--json]`（查看 25 条中英双语规则清单）、`r0 lang [auto|en|zh]`（查看或持久化切换全局默认语言，也支持 `REVIEWER0_LANG` 环境变量）。
 
-*Note*: `--lang zh` outputs full Simplified Chinese diagnostic titles, messages, fix suggestions, terminal summaries, Markdown checklists, and HTML reports (`auto` follows detected document language). Toggling **`中文` / `EN`** in `r0 ui` live-syncs the embedded report and persists your preference globally.
+*全局中英切换*：执行 `r0 lang zh` 后，CLI 帮助、终端报告、Markdown 清单、HTML 报告、Web UI 与 MCP 默认全部切换为简体中文；在 `r0 ui` 中点击右上角 `中文 / EN` 会**实时同步内嵌报告**并自动保存到全局配置。
 
 ---
 
-## Native MCP Server Integration
+## 原生 MCP Server 接入
 
-Let Claude Code, Cursor, Codex, or any MCP client self-audit manuscripts deterministically before delivering final files. All 4 tools are **strictly read-only** (`readOnlyHint: true`, `destructiveHint: false`):
+支持 Claude Code、Cursor、Codex 等任意 MCP 客户端在交付文档前自动调用确定性自检，全部 4 个工具均为**只读**（`readOnlyHint: true`、`destructiveHint: false`）：
 
 - `audit_document(doc_path, data_paths?, profile?, verify_citations?, strict?)`
 - `reconcile_table_with_data(doc_path, data_path, profile?)`
 - `check_citations(doc_path, verify_online?, profile?)`
 - `list_rules()`
-
-Example MCP client config:
 
 ```json
 {
@@ -218,35 +209,18 @@ Example MCP client config:
 }
 ```
 
-*(If running from a virtualenv without activating it, set `"command"` to the venv executable such as `.venv/bin/r0` (or `.venv\\Scripts\\r0.exe` on Windows), or use `python` with `["-m", "reviewer0", "mcp"]`.)*
+## 隐私与安全承诺
 
----
+- **默认完全本地运行**：文档解析、算术校验、三方对账、OOXML 样式体检与 HTML 报告生成均在本地完成，不调用任何付费大模型接口。
+- **零外链报告**：导出的 HTML 为单文件离线网页（无外部 CDN），可直接发给合作者审阅。
+- **本机回环限制**：`r0 ui` 仅监听本机回环地址，限制 25 MB 上传上限并在自动清理的临时目录中处理文件。
+- **联网严格可选**：仅当主动传入 `--verify-citations`（或 MCP `verify_online: true`）时才会向 CrossRef/arXiv/OpenAlex 查询 DOI/标题（不发送正文内容），结果缓存至 `~/.cache/reviewer0/citations.sqlite`。
 
-## Privacy & Security
+## 路线图
 
-- **Local by default**: Document parsing, arithmetic, reconciliation, OOXML hygiene checks, and HTML report rendering happen 100% locally.
-- **No external CDN assets**: Generated HTML reports are single self-contained files with inline CSS and vanilla JS.
-- **Loopback-only Web UI**: `r0 ui` binds strictly to the loopback interface (`127.0.0.1`), enforces a 25 MB upload cap, sanitizes filenames, and processes uploads inside auto-cleaned temporary directories.
-- **Opt-in network calls**: Only `--verify-citations` (or `verify_online: true` in MCP) contacts CrossRef, arXiv, or OpenAlex—no document prose is transmitted, only DOI/arXiv IDs or reference title strings, and responses are cached in `~/.cache/reviewer0/citations.sqlite`.
+- **v0.1.1（当前）**：`.docx` / `.md` / `.txt` + `.csv` / `.tsv` / `.xlsx` / `.json`、25 条规则、真实论文引文/图注高精度优化、全局中英切换、单文件 HTML 报告、本地拖拽 UI、原生 stdio MCP、60 份双语合成基准。
+- **v0.2.0（规划中）**：支持 `.pdf` 与 `.tex`、跨页表格重建、GB/T 7714 与 APA 格式修复建议、真实脱敏论文回归语料库。
 
----
+## 许可证
 
-## Development & Verification
-
-```bash
-pip install -e ".[dev]"
-ruff check src tests benchmarks
-pytest -v
-python -m benchmarks.evaluate
-```
-
-CI runs the same checks across Ubuntu and Windows on Python 3.11, 3.12, and 3.13 on every push (`.github/workflows/ci.yml`), with dedicated macOS verification on releases, weekly schedules, and manual runs (`.github/workflows/ci-macos.yml`).
-
-## Roadmap
-
-- **v0.1.1 (Current)**: `.docx` / `.md` / `.txt` + `.csv` / `.tsv` / `.xlsx` / `.json`, 25 rules, real-paper citation/caption precision, full EN/ZH global switching, interactive HTML report, local UI, native stdio MCP, 60-doc synthetic benchmark.
-- **v0.2.0 (Planned)**: `.pdf` & `.tex` parsing, multi-page table reconstruction, GB/T 7714 & APA style auto-repair suggestions, and real-world anonymized regression corpus.
-
-## License
-
-[MIT](https://github.com/Chen7514/Reviewer0/blob/master/LICENSE)
+[MIT](LICENSE)
