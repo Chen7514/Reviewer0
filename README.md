@@ -6,7 +6,7 @@
 
 *零 API Key、本地优先、100% 确定性的学术论文与金融/商业报告全自动审阅台。*
 
-> **🌍 English Documentation: [README_EN.md](README_EN.md)** — Zero-API-key, local-first deterministic auditor for academic manuscripts & financial reports (`pip install reviewer0` · 25 deterministic rules · 4 read-only MCP tools rated **A** on Glama).
+> **🌍 English Documentation: [README_EN.md](README_EN.md)** — Zero-API-key, local-first deterministic auditor for academic manuscripts & financial reports (`pip install reviewer0` · 27 deterministic rules · 4 read-only MCP tools rated **A** on Glama).
 
 [![PyPI](https://img.shields.io/pypi/v/reviewer0)](https://pypi.org/project/reviewer0/)
 [![CI](https://github.com/Chen7514/Reviewer0/actions/workflows/ci.yml/badge.svg)](https://github.com/Chen7514/Reviewer0/actions/workflows/ci.yml)
@@ -22,7 +22,7 @@
 
 ---
 
-Reviewer0（命令 `reviewer0`，短别名 `r0`）支持拖入 `.docx` 或 `.md` 文稿及可选的 `.csv` / `.tsv` / `.xlsx` / `.json` 源数据表，数秒内精准揪出拼写检查和熬夜肉眼最容易漏掉的致命翻车点：**合计行算错、正文与表格或原始 CSV 数字打架、涨跌方向/正负号写反、百分比差 100 倍、单位换算事故（`bps` vs `%`、`万元` vs `亿元`）、断链图表与缺失引文、Word 残留蓝字/红字/荧光高亮/未接受修订、以及非标准学术三线表。**
+Reviewer0（命令 `reviewer0`，短别名 `r0`）支持拖入 `.docx`、`.md`、`.txt`、`.tex` 或 `.pdf`（可选依赖 `pip install "reviewer0[pdf]"`）文稿及可选的 `.csv` / `.tsv` / `.xlsx` / `.json` / `.bib` 源数据表，数秒内精准揪出拼写检查和熬夜肉眼最容易漏掉的致命翻车点：**合计行算错、正文与表格或原始 CSV 数字打架、涨跌方向/正负号写反、百分比差 100 倍、单位换算事故（`bps` vs `%`、`万元` vs `亿元`）、断链图表与缺失引文、Word 残留蓝字/红字/荧光高亮/未接受修订、以及非标准学术三线表。**
 
 无需任何大模型 API Key，不烧 Token，未发表论文与机密研报**不出本机**。每一条报错都基于 `Decimal` 精确算术与 Word 底层 OOXML 解析，有据可查、可复现。
 
@@ -111,11 +111,11 @@ r0 ui
 
 ---
 
-## 4 大引擎、25 条确定性审阅规则
+## 4 大引擎、27 条确定性审阅规则
 
 通过 `--profile auto|academic|business|general` 自动匹配检查强度。学术专属约束（如 `STYLE-002` 三线表检查）仅在 `academic` 或 `auto` 识别出论文特征（摘要、参考文献、回归表注等）时开启，避免误伤正常的商业报告。
 
-### 引擎 1 · 表内算术与统计自洽（`MATH-001` ~ `MATH-007`）
+### 引擎 1 · 表内算术与统计自洽（`MATH-001` ~ `MATH-008`）
 - `MATH-001`：多面板分块验算 `Total` / `Subtotal` / `合计` / `小计` 行与列（内置 `Decimal` 舍入容差）。
 - `MATH-002`：占比/权重列加总 ≠ `100%`（或 `1.0`），自动豁免累计列、增速列和多选题问卷表。
 - `MATH-003`：`p` 值与显著性星号矛盾（自动解析表注中的自定义星号图例）。
@@ -123,8 +123,9 @@ r0 ui
 - `MATH-005`：不可能的统计边界（`Min > Median/Mean/Max`、负 `SD`/`RMSE`/`MAE`、`|r| > 1`、`R² > 1`、`Adj R² > R²`、`p ∉ [0, 1]`）。
 - `MATH-006`：同列小数位数不统一提示（自动忽略样本量、年份、序号等整数列）。
 - `MATH-007`：回归表 `|coef / SE|` 与报告的 `t` 值及星号核对（自动豁免表注声明括号内为 `t` 值或 `p` 值的表格）。
+- `MATH-008`：置信区间（CI）上下界倒置或越界（如 `[0.8, 0.2]` 或概率/相关性区间越界）。
 
-### 引擎 2 · 正文 ↔ 表格 ↔ 源数据三方对账（`RECON-001` ~ `RECON-007`）
+### 引擎 2 · 正文 ↔ 表格 ↔ 源数据三方对账（`RECON-001` ~ `RECON-008`）
 - `RECON-001`：正文引述数值与对应表格（`Table X` / `表 X` / `如上表`）冲突检测；自动屏蔽年份、日期、引文号及 `沪深300` 等实体标签内嵌数字。
 - `RECON-002`：正负号写反与涨跌动词方向反转（`上升`/`增长` vs `下降`/`降低`），豁免否定句（如 `未下降` / `did not increase`）。
 - `RECON-003`：百分比 100 倍量级错误（`0.852%` vs `85.2%`），同时放行合法小数-百分比换算（`0.852 ↔ 85.2%`）。
@@ -132,6 +133,7 @@ r0 ui
 - `RECON-005`：文档表格与外部 `.csv`/`.tsv`/`.xlsx`/`.json` 自动行列对齐核对，并支持基于原始列数据自动重算描述性统计表（均值、标准差、最小、中位数、最大、`N`）。
 - `RECON-006`：精准区分“合法粗略四舍五入”（`12.34% → 12.3%` 放行）与“错位进位/截断”（`12.36% → 12.3%` 报 `WARNING`）。
 - `RECON-007`：单位/量级转换事故（`bps` vs `%`、`万元` vs `亿元`、`M` vs `B`），放行正确换算（如 `12500万元 → 1.25亿元`）。
+- `RECON-008`：摘要（Abstract）与正文单值核心指标漂移检测。
 
 ### 引擎 3 · 交叉引用与参考文献完整性（`CITE-001` ~ `CITE-006`）
 - `CITE-001`：断链图表引用检测（支持附录编号如 `Table A1` / `表 A1`）。
@@ -176,16 +178,20 @@ r0 audit <文档> \
   [--out report.html] \
   [--json report.json | -] \
   [--md checklist.md] \
+  [--sarif report.sarif] \
+  [--disable RULE_ID ...] \
   [--strict] \
   [--no-color]
 ```
+
+支持通过 `.reviewer0.toml`、`reviewer0.toml` 或 `pyproject.toml [tool.reviewer0]` 配置项目级规则开关，也可在 Markdown/LaTeX 中使用 `<!-- r0-ignore: RULE-ID -->` 或 `% r0-ignore: RULE-ID` 局部豁免。
 
 - `0`：通过（或仅含 `INFO` / 非严格模式 `WARNING`）
 - `1`：开启 `--strict` 时发现 `WARNING`
 - `2`：发现 `CRITICAL` 致命问题
 - `3`：输入或运行错误
 
-其他命令：`r0 ui [--port 8765] [--no-open]`（启动本机拖拽界面，自动跟随中文浏览器并内置「一键试玩示例」）、`r0 mcp`（启动原生 stdio MCP Server）、`r0 demo [--out-dir ./reviewer0_demo] [--lang auto|en|zh] [--no-color]`（一键生成样本与全套报告）、`r0 rules [--engine math|reconcile|citations|hygiene] [--lang en|zh] [--json]`（查看 25 条中英双语规则清单）、`r0 lang [auto|en|zh]`（查看或持久化切换全局默认语言，也支持 `REVIEWER0_LANG` 环境变量）。
+其他命令：`r0 ui [--port 8765] [--no-open]`（启动本机拖拽界面，自动跟随中文浏览器并内置「一键试玩示例」）、`r0 mcp`（启动原生 stdio MCP Server）、`r0 demo [--out-dir ./reviewer0_demo] [--lang auto|en|zh] [--no-color]`（一键生成样本与全套报告）、`r0 rules [--engine math|reconcile|citations|hygiene] [--lang en|zh] [--json]`（查看 27 条中英双语规则清单）、`r0 lang [auto|en|zh]`（查看或持久化切换全局默认语言，也支持 `REVIEWER0_LANG` 环境变量）。
 
 *全局中英切换*：执行 `r0 lang zh` 后，CLI 帮助、终端报告、Markdown 清单、HTML 报告、Web UI 与 MCP 默认全部切换为简体中文；在 `r0 ui` 中点击右上角 `中文 / EN` 会**实时同步内嵌报告**并自动保存到全局配置。
 
@@ -195,9 +201,9 @@ r0 audit <文档> \
 
 支持 Claude Code、Cursor、Codex 等任意 MCP 客户端在交付文档前自动调用确定性自检，全部 4 个工具均为**只读**（`readOnlyHint: true`、`destructiveHint: false`）：
 
-- `audit_document(doc_path, data_paths?, profile?, verify_citations?, strict?)`
-- `reconcile_table_with_data(doc_path, data_path, profile?)`
-- `check_citations(doc_path, verify_online?, profile?)`
+- `audit_document(doc_path, data_paths?, profile?, verify_citations?, strict?, lang?, disabled_rules?)`
+- `reconcile_table_with_data(doc_path, data_path, profile?, lang?)`
+- `check_citations(doc_path, verify_online?, profile?, lang?)`
 - `list_rules()`
 
 ```json
@@ -220,8 +226,8 @@ r0 audit <文档> \
 
 ## 路线图
 
-- **v0.1.1（当前）**：`.docx` / `.md` / `.txt` + `.csv` / `.tsv` / `.xlsx` / `.json`、25 条规则、真实论文引文/图注高精度优化、全局中英切换、单文件 HTML 报告、本地拖拽 UI、原生 stdio MCP、60 份双语合成基准。
-- **v0.2.0（规划中）**：支持 `.pdf` 与 `.tex`、跨页表格重建、GB/T 7714 与 APA 格式修复建议、真实脱敏论文回归语料库。
+- **v0.2.0（当前）**：新增原生 `.tex`/`.bib` 解析器（零新增运行时依赖）、可选 `.pdf` 解析器（`pip install "reviewer0[pdf]"`）、27 条规则（新增 `MATH-008` 与 `RECON-008`）、`.reviewer0.toml` / `r0-ignore` 配置豁免与 SARIF 2.1.0 输出。
+- **v0.3.0（规划中）**：GB/T 7714 与 APA 自动修复建议、PDF 复杂版面启发式增强及真实脱敏论文回归语料库。
 
 ## 许可证
 

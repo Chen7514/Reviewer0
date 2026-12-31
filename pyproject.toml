@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reviewer0"
-version = "0.1.1"
+version = "0.2.0"
 description = "Zero-API-key, local-first deterministic manuscript & report auditor. Let Reviewer 0 roast your draft before Reviewer 2 does."
 readme = "README_EN.md"
 license = "MIT"
@@ -13,7 +13,7 @@ requires-python = ">=3.11"
 authors = [
     {name = "Chen7514"}
 ]
-keywords = ["academic", "audit", "reconciliation", "docx", "markdown", "mcp", "research", "finance"]
+keywords = ["academic", "audit", "reconciliation", "docx", "markdown", "latex", "pdf", "sarif", "mcp", "research", "finance"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
@@ -34,9 +34,13 @@ Repository = "https://github.com/Chen7514/Reviewer0"
 Issues = "https://github.com/Chen7514/Reviewer0/issues"
 
 [project.optional-dependencies]
+pdf = [
+    "pdfplumber>=0.11.0",
+]
 dev = [
     "pytest>=8.0.0",
     "ruff>=0.6.0",
+    "pdfplumber>=0.11.0",
 ]
 
 [project.scripts]

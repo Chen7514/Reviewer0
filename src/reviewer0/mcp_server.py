@@ -25,13 +25,13 @@ KNOWN_TOOLS = {"audit_document", "reconcile_table_with_data", "check_citations",
 SERVER_INSTRUCTIONS = (
     "Reviewer0 is a local-first, deterministic, strictly read-only manuscript and report auditor "
     "(zero LLM API key, exact Decimal arithmetic, OOXML inspection). "
-    "Use `audit_document` for a complete 4-engine / 25-rule audit returning JSON findings, "
+    "Use `audit_document` for a complete 4-engine / 27-rule audit returning JSON findings, "
     "readiness score (0-100), verdict, and an actionable Markdown fix checklist. "
-    "Use `reconcile_table_with_data` when you only need Engine 2 (RECON-001..007) to cross-check "
+    "Use `reconcile_table_with_data` when you only need Engine 2 (RECON-001..008) to cross-check "
     "prose claims and tables against a CSV/TSV/XLSX/JSON source file. "
     "Use `check_citations` when you only need Engine 3 (CITE-001..006) for Table/Figure cross-references, "
     "bidirectional bibliography pairing, duplicates, and optional zero-key online DOI/arXiv/OpenAlex verification. "
-    "Use `list_rules` to inspect all 25 rule IDs, severities, and bilingual (EN/ZH) descriptions."
+    "Use `list_rules` to inspect all 27 rule IDs, severities, and bilingual (EN/ZH) descriptions."
 )
 
 TOOL_DEFINITIONS: list[dict[str, Any]] = [
@@ -47,12 +47,12 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "properties": {
                 "doc_path": {
                     "type": "string",
-                    "description": "Path to the target manuscript (.docx, .md, .markdown, .txt).",
+                    "description": "Path to the target manuscript (.docx, .md, .markdown, .txt, .tex, .pdf).",
                 },
                 "data_paths": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Optional list of source data file paths (.csv, .tsv, .xlsx, .json).",
+                    "description": "Optional list of source data file paths (.csv, .tsv, .xlsx, .json, .bib).",
                     "default": [],
                 },
                 "profile": {
@@ -76,6 +76,12 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "enum": ["auto", "en", "zh"],
                     "description": "Output language for diagnostics & checklist (auto, en, or zh).",
                     "default": "auto",
+                },
+                "disabled_rules": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional list of rule IDs to suppress (e.g. ['MATH-006', 'CITE-005']).",
+                    "default": [],
                 },
             },
             "required": ["doc_path"],
@@ -101,7 +107,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "properties": {
                 "doc_path": {
                     "type": "string",
-                    "description": "Path to target document (.docx, .md, .txt).",
+                    "description": "Path to target document (.docx, .md, .txt, .tex, .pdf).",
                 },
                 "data_path": {
                     "type": "string",
@@ -143,7 +149,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "properties": {
                 "doc_path": {
                     "type": "string",
-                    "description": "Path to target document (.docx, .md, .txt).",
+                    "description": "Path to target document (.docx, .md, .txt, .tex, .pdf).",
                 },
                 "verify_online": {
                     "type": "boolean",
@@ -177,8 +183,8 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "name": "list_rules",
         "description": (
-            "Return the complete catalog of all 25 deterministic Reviewer0 audit rules "
-            "(MATH-001..007, RECON-001..007, CITE-001..006, STYLE-001..005)."
+            "Return the complete catalog of all 27 deterministic Reviewer0 audit rules "
+            "(MATH-001..008, RECON-001..008, CITE-001..006, STYLE-001..005)."
         ),
         "inputSchema": {
             "type": "object",
@@ -237,6 +243,8 @@ def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         strict = bool(arguments.get("strict", False))
         raw_lang = arguments.get("lang")
         lang = resolve_cli_lang(str(raw_lang) if isinstance(raw_lang, str) else None)
+        disabled_raw = arguments.get("disabled_rules") or []
+        disabled_rules = [str(r) for r in disabled_raw] if isinstance(disabled_raw, list) else []
 
         doc = parse_document(doc_path)
         sources = load_data_sources(data_paths_raw) if data_paths_raw else []
@@ -246,6 +254,7 @@ def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             profile=profile,
             verify_citations=verify_citations,
             lang=lang,  # type: ignore[arg-type]
+            disabled_rules=disabled_rules,
         )
         data = report.to_dict()
         data["passed"] = report.critical_count == 0 and (not strict or report.warning_count == 0)

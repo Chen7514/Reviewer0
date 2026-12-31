@@ -185,6 +185,22 @@ def localize_finding(f: Finding, lang: str) -> tuple[str, str, str]:
             "请检查标准误（SE）或显著性星号标注是否正确。",
         )
 
+    if rid == "MATH-008":
+        lo = ev.get("lower", "")
+        hi = ev.get("upper", "")
+        if "outside" in t.lower():
+            est = ev.get("estimate", "")
+            return (
+                "点估计落在置信区间之外",
+                f"点估计值 {est} 超出了其自身报告的置信区间 [{lo}, {hi}]。",
+                f"请核对点估计值 {est} 与置信区间 [{lo}, {hi}] 是否抄错。",
+            )
+        return (
+            "置信区间上下界倒挂",
+            f"置信区间 [{lo}, {hi}] 的下界大于上界，在数学上不可能成立。",
+            f"请检查区间上下界顺序（是否应为 [{hi}, {lo}]）。",
+        )
+
     # --- Engine 2: RECON ---
     if rid == "RECON-001":
         return (
@@ -283,6 +299,16 @@ def localize_finding(f: Finding, lang: str) -> tuple[str, str, str]:
             f"请将正文单位修正为 '{ev.get('table_unit', '')}' 或按比例正确换算数值。",
         )
 
+    if rid == "RECON-008":
+        metric = str(ev.get("metric", "")).upper()
+        obs = ev.get("observed", "")
+        exp = ev.get("expected", "")
+        return (
+            "摘要与正文核心指标数值不一致",
+            f"摘要报告 {metric} = {obs}（{p_str}），但正文报告为 {exp}。",
+            f"请同步更新摘要与正文中的 {metric} 数值（{obs} vs {exp}）。",
+        )
+
     # --- Engine 3: CITE ---
     if rid == "CITE-001":
         ref_id = ev.get("referenced_id", "")
@@ -314,6 +340,18 @@ def localize_finding(f: Finding, lang: str) -> tuple[str, str, str]:
         )
 
     if rid == "CITE-003":
+        if "BibTeX" in t:
+            if "missing from bibliography" in t:
+                return (
+                    "正文 BibTeX 引文在参考文献中缺失",
+                    f"正文 \\cite{{{ev.get('cite_key', '')}}}（{p_str}）在 .bib / 参考文献中找不到对应条目。",
+                    f"请在 .bib 文件中补充条目 '{ev.get('cite_key', '')}' 或修正引用键拼写。",
+                )
+            return (
+                "正文含 BibTeX 引文但缺失参考文献文件",
+                "正文中检测到 LaTeX \\cite 引文，但未加载到对应的 .bib 文件或 thebibliography 环境。",
+                "请补充同名 .bib 文件，或在 --data 中传入 .bib 路径。",
+            )
         if "section is missing" in t:
             return (
                 "正文含引文但缺失参考文献章节",

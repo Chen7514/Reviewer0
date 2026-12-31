@@ -27,6 +27,7 @@ class AuditContext:
     profile: Literal["academic", "business", "general"] = "general"
     verify_citations: bool = False
     lang: Literal["auto", "en", "zh"] = "auto"
+    disabled_rules: set[str] = field(default_factory=set)
 
 
 class RuleEngine(Protocol):
@@ -44,6 +45,8 @@ def detect_profile(
 
     full_text = "\n".join(p.text for p in document.paragraphs if not p.is_code_block)[:15000]
     acad_hits = len(ACADEMIC_SIGNAL_RE.findall(full_text))
+    if document.doc_type == "latex":
+        acad_hits += 2
     if document.references:
         acad_hits += 3
     for tbl in document.tables:
@@ -80,15 +83,22 @@ def run_audit(
     profile: ProfileName = "auto",
     verify_citations: bool = False,
     lang: Literal["auto", "en", "zh"] = "auto",
+    disabled_rules: set[str] | list[str] | None = None,
     engines: list[RuleEngine] | None = None,
 ) -> AuditReport:
     resolved_profile = detect_profile(document, requested=profile)
+    effective_disabled: set[str] = {str(r).strip().upper() for r in (disabled_rules or []) if str(r).strip()}
+    for r in document.metadata.get("suppressed_rules", []) or []:
+        if str(r).strip():
+            effective_disabled.add(str(r).strip().upper())
+
     ctx = AuditContext(
         document=document,
         data_sources=list(data_sources or []),
         profile=resolved_profile,
         verify_citations=verify_citations,
         lang=lang,
+        disabled_rules=effective_disabled,
     )
 
     active_engines = engines if engines is not None else get_default_engines()
@@ -97,8 +107,14 @@ def run_audit(
 
     for eng in active_engines:
         eng_findings = eng.run(ctx)
-        findings.extend(eng_findings)
-        engine_counts[eng.name] = len(eng_findings)
+        if "ALL" in effective_disabled:
+            kept: list[Finding] = []
+        elif effective_disabled:
+            kept = [f for f in eng_findings if f.rule_id.upper() not in effective_disabled]
+        else:
+            kept = eng_findings
+        findings.extend(kept)
+        engine_counts[eng.name] = len(kept)
 
     severity_rank = {Severity.CRITICAL: 0, Severity.WARNING: 1, Severity.INFO: 2}
     findings.sort(

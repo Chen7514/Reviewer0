@@ -1,4 +1,4 @@
-"""Canonical catalog of all 25 deterministic Reviewer0 audit rules."""
+"""Canonical catalog of all 27 deterministic Reviewer0 audit rules."""
 
 from __future__ import annotations
 
@@ -76,6 +76,16 @@ RULES_CATALOG: list[dict[str, Any]] = [
         "summary": "Checks |coef / SE| against reported t-stats and significance stars (exempts notes declaring t/p in parentheses).",
         "summary_zh": "核对 |coef / SE| 与 t 值及星号，豁免表注声明括号内为 t/p 值的表格。",
     },
+    {
+        "rule_id": "MATH-008",
+        "engine": "math",
+        "default_severity": "CRITICAL",
+        "name": "Inverted or Out-of-Bounds Confidence Interval",
+        "name_zh": "置信区间上下界倒挂或点估计越界",
+        "offline": True,
+        "summary": "Flags confidence/credible intervals where lower bound > upper bound or point estimate lies outside [lower, upper].",
+        "summary_zh": "检出置信区间下界大于上界，或点估计落在自身报告区间之外的错误。",
+    },
     # Engine 2: Three-Way Reconciliation (RECON-001 .. RECON-007)
     {
         "rule_id": "RECON-001",
@@ -146,6 +156,16 @@ RULES_CATALOG: list[dict[str, Any]] = [
         "offline": True,
         "summary": "Catches unit-conversion slips across bps/%, 万元/亿元, and M/B while passing valid converted values.",
         "summary_zh": "捕获 bps/%、万元/亿元、M/B 换算失误，放行正确的换算数值。",
+    },
+    {
+        "rule_id": "RECON-008",
+        "engine": "reconcile",
+        "default_severity": "CRITICAL",
+        "name": "Abstract / Summary Metric Drift vs. Main Body",
+        "name_zh": "摘要与正文核心指标数值不一致",
+        "offline": True,
+        "summary": "Detects single-valued key metrics (AUC/RMSE/R2/Revenue/Margin) in Abstract/Summary that contradict the main body.",
+        "summary_zh": "检测摘要中单一明确的核心指标（AUC/RMSE/R²/营收/利润率）与正文结论冲突。",
     },
     # Engine 3: Cross-References & Citations (CITE-001 .. CITE-006)
     {

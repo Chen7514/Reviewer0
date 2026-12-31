@@ -26,8 +26,8 @@ from reviewer0.reporters.markdown_reporter import render_markdown
 
 LOCAL_HOST = "127.0.0.1"
 MAX_PAYLOAD_BYTES = 25 * 1024 * 1024  # 25 MB safety limit
-ALLOWED_DOC_EXTS = {".docx", ".md", ".markdown", ".txt"}
-ALLOWED_DATA_EXTS = {".csv", ".tsv", ".xlsx", ".xlsm", ".json"}
+ALLOWED_DOC_EXTS = {".docx", ".md", ".markdown", ".txt", ".tex", ".latex", ".pdf"}
+ALLOWED_DATA_EXTS = {".csv", ".tsv", ".xlsx", ".xlsm", ".json", ".bib"}
 VALID_PROFILES = {"auto", "academic", "business", "general"}
 
 
@@ -248,14 +248,14 @@ iframe#reportFrame {{
     <div class="drop-grid">
       <div class="dropzone" id="docDrop">
         <h3>1. Drop Manuscript / Report</h3>
-        <p>Supports <code>.docx</code>, <code>.md</code>, <code>.txt</code> (click or drag here)</p>
-        <input type="file" id="docInput" accept=".docx,.md,.markdown,.txt" hidden />
+        <p>Supports <code>.docx</code>, <code>.md</code>, <code>.txt</code>, <code>.tex</code>, <code>.pdf</code> (click or drag here)</p>
+        <input type="file" id="docInput" accept=".docx,.md,.markdown,.txt,.tex,.latex,.pdf" hidden />
         <div class="file-tags" id="docTags"></div>
       </div>
       <div class="dropzone" id="dataDrop">
-        <h3>2. Drop Source Data (Optional)</h3>
-        <p>Supports <code>.csv</code>, <code>.tsv</code>, <code>.xlsx</code>, <code>.json</code> (multiple allowed)</p>
-        <input type="file" id="dataInput" accept=".csv,.tsv,.xlsx,.xlsm,.json" multiple hidden />
+        <h3>2. Drop Source Data / .bib (Optional)</h3>
+        <p>Supports <code>.csv</code>, <code>.tsv</code>, <code>.xlsx</code>, <code>.json</code>, <code>.bib</code> (multiple allowed)</p>
+        <input type="file" id="dataInput" accept=".csv,.tsv,.xlsx,.xlsm,.json,.bib" multiple hidden />
         <div class="file-tags" id="dataTags"></div>
       </div>
     </div>
@@ -526,9 +526,9 @@ iframe#reportFrame {{
       : 'v{__version__} · Let Reviewer 0 roast your draft before Reviewer 2 does.';
     document.getElementById('uiLocalPill').textContent = isZh ? '仅限本机 · 零 API Key' : 'Localhost-Only · Zero API Key';
     document.querySelector('#docDrop h3').textContent = isZh ? '1. 拖入论文 / 研报' : '1. Drop Manuscript / Report';
-    document.querySelector('#docDrop p').textContent = isZh ? '支持 .docx、.md、.txt（点击或拖拽到此处）' : 'Supports .docx, .md, .txt (click or drag here)';
-    document.querySelector('#dataDrop h3').textContent = isZh ? '2. 拖入源数据表（可选）' : '2. Drop Source Data (Optional)';
-    document.querySelector('#dataDrop p').textContent = isZh ? '支持 .csv、.tsv、.xlsx、.json（支持多选）' : 'Supports .csv, .tsv, .xlsx, .json (multiple allowed)';
+    document.querySelector('#docDrop p').textContent = isZh ? '支持 .docx、.md、.txt、.tex、.pdf（点击或拖拽到此处）' : 'Supports .docx, .md, .txt, .tex, .pdf (click or drag here)';
+    document.querySelector('#dataDrop h3').textContent = isZh ? '2. 拖入源数据表 / .bib（可选）' : '2. Drop Source Data / .bib (Optional)';
+    document.querySelector('#dataDrop p').textContent = isZh ? '支持 .csv、.tsv、.xlsx、.json、.bib（支持多选）' : 'Supports .csv, .tsv, .xlsx, .json, .bib (multiple allowed)';
     document.getElementById('uiProfileLbl').textContent = isZh ? '审阅模式：' : 'Profile:';
     var opts = document.getElementById('profileSelect').options;
     if (opts.length >= 4) {{
@@ -778,6 +778,7 @@ class _Reviewer0Handler(BaseHTTPRequestHandler):
 
                 data_paths: list[Path] = []
                 data_names: list[str] = []
+                bib_paths: list[Path] = []
                 for idx, item in enumerate(payload.get("data_files") or []):
                     if not isinstance(item, dict) or not item.get("name") or not item.get("content_b64"):
                         continue
@@ -796,12 +797,23 @@ class _Reviewer0Handler(BaseHTTPRequestHandler):
                             {"ok": False, "error": f"Invalid base64 data payload for {d_name}: {exc}"},
                         )
                         return
-                    d_path = tmp_root / f"data_{idx}_{d_name}"
-                    d_path.write_bytes(d_bytes)
-                    data_paths.append(d_path)
-                    data_names.append(d_name)
+                    if Path(d_name).suffix.lower() == ".bib":
+                        b_path = tmp_root / d_name
+                        b_path.write_bytes(d_bytes)
+                        bib_paths.append(b_path)
+                    else:
+                        d_path = tmp_root / f"data_{idx}_{d_name}"
+                        d_path.write_bytes(d_bytes)
+                        data_paths.append(d_path)
+                        data_names.append(d_name)
 
-                document = parse_document(doc_path)
+                if Path(doc_name).suffix.lower() in {".tex", ".latex"} and bib_paths:
+                    from reviewer0.parsers.latex_parser import parse_latex
+
+                    extra_bibs = [bp.read_text(encoding="utf-8-sig", errors="replace") for bp in bib_paths]
+                    document = parse_latex(doc_path, extra_bib_texts=extra_bibs)
+                else:
+                    document = parse_document(doc_path)
                 document.source_path = doc_name
                 data_sources = []
                 for d_path, friendly_name in zip(data_paths, data_names, strict=True):

@@ -237,7 +237,15 @@ def parse_document(path: str | Path) -> DocumentIR:
         from reviewer0.parsers.markdown_parser import parse_markdown
 
         return parse_markdown(p)
-    raise ValueError(f"Unsupported document format '{suffix}'. Supported: .docx, .md, .markdown, .txt")
+    if suffix in {".tex", ".latex"}:
+        from reviewer0.parsers.latex_parser import parse_latex
+
+        return parse_latex(p)
+    if suffix == ".pdf":
+        from reviewer0.parsers.pdf_parser import parse_pdf
+
+        return parse_pdf(p)
+    raise ValueError(f"Unsupported document format '{suffix}'. Supported: .docx, .md, .markdown, .txt, .tex, .pdf")
 
 
 __all__ = [

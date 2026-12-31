@@ -25,6 +25,7 @@ from reviewer0.parsers import (
 ATX_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
 TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?\s*$")
+_IGNORE_COMMENT_RE = re.compile(r"<!--\s*r0-ignore\s*:\s*([A-Za-z0-9_,\s\-]+)\s*-->", re.IGNORECASE)
 
 
 def _split_md_row(line: str) -> list[str]:
@@ -49,6 +50,12 @@ def parse_markdown(path: str | Path) -> DocumentIR:
 
 
 def parse_markdown_text(raw: str, *, source_path: str = "<memory>.md") -> DocumentIR:
+    suppressed_rules: list[str] = []
+    for m_ig in _IGNORE_COMMENT_RE.finditer(raw):
+        for tok in m_ig.group(1).split(","):
+            t = tok.strip().upper()
+            if t and t not in suppressed_rules:
+                suppressed_rules.append(t)
     lines = raw.splitlines()
     paragraphs: list[ParagraphIR] = []
     tables: list[TableIR] = []
@@ -250,4 +257,5 @@ def parse_markdown_text(raw: str, *, source_path: str = "<memory>.md") -> Docume
         tables=tables,
         figures=figures,
         references=references,
+        metadata={"suppressed_rules": suppressed_rules} if suppressed_rules else {},
     )

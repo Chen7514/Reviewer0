@@ -20,7 +20,7 @@
 
 ---
 
-Reviewer0 (`reviewer0`, CLI alias `r0`) checks your `.docx` or `.md` draft—alongside optional `.csv` / `.tsv` / `.xlsx` / `.json` source tables—and exposes the mistakes that survive spellcheck and human fatigue: **table totals that don't add up, prose numbers that contradict tables or raw CSVs, flipped signs, 100× percent slips, unit-conversion blunders (`bps` vs `%`, `万元` vs `亿元`), dangling citations, leftover red/blue draft text, unaccepted Word tracked changes, and non-three-line academic tables.**
+Reviewer0 (`reviewer0`, CLI alias `r0`) checks your `.docx`, `.md`, `.txt`, `.tex`, or `.pdf` (via optional `pip install "reviewer0[pdf]"`) draft—alongside optional `.csv` / `.tsv` / `.xlsx` / `.json` / `.bib` source files—and exposes the mistakes that survive spellcheck and human fatigue: **table totals that don't add up, prose numbers that contradict tables or raw CSVs, flipped signs, 100× percent slips, unit-conversion blunders (`bps` vs `%`, `万元` vs `亿元`), dangling citations, leftover red/blue draft text, unaccepted Word tracked changes, and non-three-line academic tables.**
 
 No LLM API key. No tokens. No cloud upload. Every finding is backed by exact `Decimal` arithmetic, OOXML inspection, and verifiable evidence.
 
@@ -111,11 +111,11 @@ Running `r0 audit examples/sample_report.docx --data examples/sample_metrics.csv
 
 ---
 
-## 25 Deterministic Rules Across 4 Engines
+## 27 Deterministic Rules Across 4 Engines
 
 Run `r0 audit` with `--profile auto|academic|business|general`. Academic-specific checks like `STYLE-002` (three-line tables) activate only under `academic` (or when `auto` detects academic cues such as Abstract/References/significance legends), so corporate reports don't get noisy false alarms.
 
-### Engine 1 · Table Arithmetic & Statistical Self-Consistency (`MATH-001`–`MATH-007`)
+### Engine 1 · Table Arithmetic & Statistical Self-Consistency (`MATH-001`–`MATH-008`)
 - `MATH-001`: Multi-panel `Total` / `Subtotal` / `合计` / `小计` row & column arithmetic (with `Decimal` rounding drift tolerance).
 - `MATH-002`: Share/weight column sum ≠ `100%` (or `1.0`); exempts cumulative, growth, and multi-select survey tables.
 - `MATH-003`: `p`-value vs. significance stars mismatch (parses custom table-note legends).
@@ -123,8 +123,9 @@ Run `r0 audit` with `--profile auto|academic|business|general`. Academic-specifi
 - `MATH-005`: Impossible statistical bounds (`Min > Median/Mean/Max`, negative `SD`/`RMSE`/`MAE`, `|r| > 1`, `R² > 1`, `Adj R² > R²`, `p ∉ [0, 1]`).
 - `MATH-006`: Inconsistent decimal precision within metric columns (ignores integer count/ID columns).
 - `MATH-007`: Regression `|coef / SE|` vs. reported `t`-stat and significance stars (exempts notes declaring `t`-stats or `p`-values in parentheses).
+- `MATH-008`: Impossible or inverted confidence interval bounds (e.g. `[0.8, 0.2]` or out-of-range probability/correlation intervals).
 
-### Engine 2 · Prose ↔ Table ↔ Source Data Three-Way Reconciliation (`RECON-001`–`RECON-007`)
+### Engine 2 · Prose ↔ Table ↔ Source Data Three-Way Reconciliation (`RECON-001`–`RECON-008`)
 - `RECON-001`: Prose value conflicts with referenced table (`Table X` / `表 X` / `如上表`), masking years, dates, citations, and digits inside entity labels like `沪深300`.
 - `RECON-002`: Sign flip or directional verb reversal (`rose`/`fell`, `上升`/`下降`) contradicting table signs (exempts negated clauses like `did not increase` / `未下降`).
 - `RECON-003`: 100× percent scale slip (`0.852%` vs `85.2%`), while allowing valid `0.852 ↔ 85.2%` decimal-to-percent display.
@@ -132,6 +133,7 @@ Run `r0 audit` with `--profile auto|academic|business|general`. Academic-specifi
 - `RECON-005`: Document table vs. `.csv`/`.tsv`/`.xlsx`/`.json` cell-by-cell alignment AND automatic descriptive-statistics recomputation (`Mean`, `SD`, `Min`, `Median`, `Max`, `N`).
 - `RECON-006`: Off-by-one rounding slip (`12.36% → 12.3%` warns, while valid `12.34% → 12.3%` passes).
 - `RECON-007`: Unit/magnitude scale slips (`bps` vs `%`, `万元` vs `亿元`, `M` vs `B`), while passing valid conversions (`12500万元 → 1.25亿元`).
+- `RECON-008`: Abstract vs. body single-valued headline metric drift.
 
 ### Engine 3 · Cross-References & Citation Integrity (`CITE-001`–`CITE-006`)
 - `CITE-001`: Dangling `Table`/`Figure`/`表`/`图` references (supports Appendix IDs like `Table A1` / `表 A1`).
@@ -176,9 +178,13 @@ r0 audit <doc> \
   [--out report.html] \
   [--json report.json | -] \
   [--md checklist.md] \
+  [--sarif report.sarif] \
+  [--disable RULE_ID ...] \
   [--strict] \
   [--no-color]
 ```
+
+Project-level suppression is supported via `.reviewer0.toml`, `reviewer0.toml`, or `pyproject.toml [tool.reviewer0]`, plus inline `<!-- r0-ignore: RULE-ID -->` / `% r0-ignore: RULE-ID` comments.
 
 | Exit Code | Meaning |
 |---:|---|
@@ -191,7 +197,7 @@ Other subcommands:
 - `r0 ui [--port 8765] [--no-open]` — Launch the localhost-only drag-and-drop web workbench.
 - `r0 mcp` — Start the native zero-dependency stdio JSON-RPC 2.0 MCP server.
 - `r0 demo [--out-dir ./reviewer0_demo] [--lang auto|en|zh] [--no-color]` — Generate sample `.docx` + `.csv` and audit outputs in seconds.
-- `r0 rules [--engine math|reconcile|citations|hygiene] [--lang en|zh] [--json]` — Print the canonical 25-rule catalog.
+- `r0 rules [--engine math|reconcile|citations|hygiene] [--lang en|zh] [--json]` — Print the canonical 27-rule catalog.
 - `r0 lang [auto|en|zh]` — View or persist the global default language across CLI, `--help`, HTML reports, Web UI, and MCP (also overridable via `REVIEWER0_LANG`).
 
 *Note*: `--lang zh` outputs full Simplified Chinese diagnostic titles, messages, fix suggestions, terminal summaries, Markdown checklists, and HTML reports (`auto` follows detected document language). Toggling **`中文` / `EN`** in `r0 ui` live-syncs the embedded report and persists your preference globally.
@@ -202,9 +208,9 @@ Other subcommands:
 
 Let Claude Code, Cursor, Codex, or any MCP client self-audit manuscripts deterministically before delivering final files. All 4 tools are **strictly read-only** (`readOnlyHint: true`, `destructiveHint: false`):
 
-- `audit_document(doc_path, data_paths?, profile?, verify_citations?, strict?)`
-- `reconcile_table_with_data(doc_path, data_path, profile?)`
-- `check_citations(doc_path, verify_online?, profile?)`
+- `audit_document(doc_path, data_paths?, profile?, verify_citations?, strict?, lang?, disabled_rules?)`
+- `reconcile_table_with_data(doc_path, data_path, profile?, lang?)`
+- `check_citations(doc_path, verify_online?, profile?, lang?)`
 - `list_rules()`
 
 Example MCP client config:
@@ -246,8 +252,8 @@ CI runs the same checks across Ubuntu and Windows on Python 3.11, 3.12, and 3.13
 
 ## Roadmap
 
-- **v0.1.1 (Current)**: `.docx` / `.md` / `.txt` + `.csv` / `.tsv` / `.xlsx` / `.json`, 25 rules, real-paper citation/caption precision, full EN/ZH global switching, interactive HTML report, local UI, native stdio MCP, 60-doc synthetic benchmark.
-- **v0.2.0 (Planned)**: `.pdf` & `.tex` parsing, multi-page table reconstruction, GB/T 7714 & APA style auto-repair suggestions, and real-world anonymized regression corpus.
+- **v0.2.0 (Current)**: Native `.tex`/`.bib` parser (zero new runtime deps), optional `.pdf` parser (`pip install "reviewer0[pdf]"`), 27 rules (`MATH-008`, `RECON-008`), `.reviewer0.toml` / `r0-ignore` suppression, and SARIF 2.1.0 output.
+- **v0.3.0 (Planned)**: GB/T 7714 & APA auto-repair suggestions, PDF layout heuristics, and real-world anonymized regression corpus.
 
 ## License
 

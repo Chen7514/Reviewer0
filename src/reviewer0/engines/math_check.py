@@ -6,7 +6,7 @@ import re
 from decimal import Decimal
 
 from reviewer0.engines.base import AuditContext
-from reviewer0.extractors.numbers import ParsedNumber, parse_cell_number
+from reviewer0.extractors.numbers import ParsedNumber, normalize_minus, parse_cell_number
 from reviewer0.models import CellIR, Finding, Location, Severity, TableIR
 
 TOTAL_LABEL_RE = re.compile(
@@ -129,6 +129,7 @@ class MathCheckEngine:
             findings.extend(self._check_stat_bounds(table, src))
             findings.extend(self._check_decimal_precision(table, src))
             findings.extend(self._check_regression_coef_se(table, src))
+        findings.extend(self._check_confidence_intervals(ctx))
         return findings
 
     def _loc(self, table: TableIR, src: str, row: int | None = None, col: int | None = None) -> Location:
@@ -917,4 +918,98 @@ class MathCheckEngine:
                             suggestion="Verify whether parentheses contain SE or t-stat, or correct the significance stars.",
                         )
                     )
+        return findings
+
+    def _check_confidence_intervals(self, ctx: AuditContext) -> list[Finding]:
+        """MATH-008: Inverted confidence interval bounds or point estimate outside CI."""
+        doc = ctx.document
+        src = doc.source_path
+        findings: list[Finding] = []
+
+        ci_bounds_re = re.compile(
+            r"(?:9[059]%\s*)?(?:CI|confidence\s+interval|credible\s+interval|置信区间)\s*[:：=]?\s*"
+            r"[\[\(（]\s*(?P<lo>[+\-]?\d+(?:\.\d+)?)\s*(?:,|;|to)\s*(?P<hi>[+\-]?\d+(?:\.\d+)?)\s*[\]\)）]",
+            re.IGNORECASE,
+        )
+        est_ci_prose_re = re.compile(
+            r"(?P<est>[+\-]?\d+(?:\.\d+)?)\s*%?\s*\(\s*(?:9[059]%\s*)?(?:CI|置信区间)\s*[:：=]?\s*"
+            r"[\[\(（]?\s*(?P<lo>[+\-]?\d+(?:\.\d+)?)\s*(?:,|;|to)\s*(?P<hi>[+\-]?\d+(?:\.\d+)?)\s*[\]\)）]?\s*\)",
+            re.IGNORECASE,
+        )
+        est_ci_cell_re = re.compile(
+            r"^(?P<est>[+\-]?\d+(?:\.\d+)?)\s*%?\s*\[\s*(?P<lo>[+\-]?\d+(?:\.\d+)?)\s*(?:,|;|\s+to\s+)\s*(?P<hi>[+\-]?\d+(?:\.\d+)?)\s*%?\s*\]$",
+            re.IGNORECASE,
+        )
+
+        def _check_pair(
+            lo_s: str,
+            hi_s: str,
+            est_s: str | None,
+            loc: Location,
+            quoted: str,
+        ) -> None:
+            lo = Decimal(lo_s)
+            hi = Decimal(hi_s)
+            if lo > hi:
+                findings.append(
+                    Finding(
+                        rule_id="MATH-008",
+                        engine="math",
+                        severity=Severity.CRITICAL,
+                        title="Inverted confidence interval bounds",
+                        message=f"Confidence interval [{lo}, {hi}] has lower bound > upper bound.",
+                        location=loc,
+                        evidence={"lower": lo, "upper": hi, "quoted_text": quoted[:140]},
+                        suggestion=f"Check the ordering of CI bounds ([{hi}, {lo}]).",
+                    )
+                )
+                return
+            if est_s is not None:
+                est = Decimal(est_s)
+                if est < lo - Decimal("1e-9") or est > hi + Decimal("1e-9"):
+                    findings.append(
+                        Finding(
+                            rule_id="MATH-008",
+                            engine="math",
+                            severity=Severity.CRITICAL,
+                            title="Point estimate outside confidence interval",
+                            message=f"Point estimate {est} lies outside its reported interval [{lo}, {hi}].",
+                            location=loc,
+                            evidence={"estimate": est, "lower": lo, "upper": hi, "quoted_text": quoted[:140]},
+                            suggestion=f"Verify estimate {est} and interval [{lo}, {hi}].",
+                        )
+                    )
+
+        for p in doc.paragraphs:
+            if p.is_code_block or not p.text.strip():
+                continue
+            norm = normalize_minus(p.text)
+            loc = Location(
+                source_file=src,
+                paragraph_index=p.index,
+                section=" > ".join(p.section_path) if p.section_path else None,
+            )
+            matched_spans: list[tuple[int, int]] = []
+            for m in est_ci_prose_re.finditer(norm):
+                matched_spans.append((m.start(), m.end()))
+                _check_pair(m.group("lo"), m.group("hi"), m.group("est"), loc, p.text)
+            for m in ci_bounds_re.finditer(norm):
+                if any(s <= m.start() and m.end() <= e for s, e in matched_spans):
+                    continue
+                _check_pair(m.group("lo"), m.group("hi"), None, loc, p.text)
+
+        for tbl in doc.tables:
+            for r_idx, row in enumerate(tbl.rows):
+                for c_idx, cell in enumerate(row):
+                    norm = normalize_minus(cell.text.strip())
+                    if not norm:
+                        continue
+                    loc = self._loc(tbl, src, row=r_idx, col=c_idx)
+                    m_cell = est_ci_cell_re.match(norm)
+                    if m_cell:
+                        _check_pair(m_cell.group("lo"), m_cell.group("hi"), m_cell.group("est"), loc, cell.text.strip())
+                    else:
+                        for m in ci_bounds_re.finditer(norm):
+                            _check_pair(m.group("lo"), m.group("hi"), None, loc, cell.text.strip())
+
         return findings

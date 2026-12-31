@@ -2,6 +2,25 @@
 
 All notable changes to **Reviewer0** will be documented in this file.
 
+## [0.2.0] - 2026-12-31
+
+### Added
+- **Native Pure-Python LaTeX (`.tex`) & BibTeX (`.bib`) Parser** (`parsers/latex_parser.py`):
+  - Zero new runtime dependencies. Supports comment stripping, `\input`/`\include` expansion (with cycle guard and root-directory path-traversal guard), `\appendix` numbering (`A1`), `tabular`/`booktabs`/`\multicolumn`/`tablenotes`, `STYLE-002` vertical rule & `\rowcolor` checks, `\ref`/`\autoref`/`\cref` resolution, and exact BibTeX `cite_key` pairing.
+- **Optional Native PDF (`.pdf`) Parser** (`parsers/pdf_parser.py`):
+  - Installable via `pip install "reviewer0[pdf]"` (keeps base runtime dependencies strictly `python-docx` + `openpyxl`). Features ruled & 3-line (`lines`/`edges`) table extraction, bbox text filtering, recurring header/footer stripping, de-hyphenation, multi-page table stitching, and wrapped bibliography assembly.
+- **Project Configuration & Rule Suppression**:
+  - Added `.reviewer0.toml` / `reviewer0.toml` / `pyproject.toml [tool.reviewer0]` support (stdlib `tomllib`), CLI `--disable`, MCP `disabled_rules`, and inline `<!-- r0-ignore: RULE-ID -->` / `% r0-ignore: RULE-ID`.
+- **2 New Deterministic Rules (25 → 27)**:
+  - `MATH-008`: impossible or inverted confidence interval bounds.
+  - `RECON-008`: abstract vs. body single-valued headline metric drift.
+- **SARIF 2.1.0 Output** (`reporters/sarif_reporter.py`):
+  - Export findings via `r0 audit --sarif out.sarif` for GitHub Code Scanning and VS Code integration.
+
+### Verified
+- 87/87 unit & integration tests passing, `ruff` clean, 60-manuscript benchmark at 100% Precision / 100% Recall / 0% Clean FPR.
+- LaTeX `\input`/`\bibliography` path-traversal negative security test passing, real 28-page PDF blind test verified, and `build` + `twine check` passed.
+
 ## [0.1.1] - 2026-12-30
 
 ### Improved

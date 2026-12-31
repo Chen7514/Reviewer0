@@ -66,7 +66,7 @@ def test_cli_rules_subcommand_and_readiness_score_cap(capsys) -> None:
     assert code == 0
     out = capsys.readouterr().out
     payload = json.loads(out)
-    assert payload["total_rules"] == 7
+    assert payload["total_rules"] == 8
     assert all(r["engine"] == "math" and r["name_zh"] and r["summary_zh"] for r in payload["rules"])
 
     # Repeated WARNING findings from the same rule are capped at 3x6=18 penalty points

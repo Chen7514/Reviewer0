@@ -15,7 +15,7 @@ class Severity(StrEnum):
 
 
 EngineName = Literal["math", "reconcile", "citations", "hygiene"]
-DocType = Literal["docx", "markdown"]
+DocType = Literal["docx", "markdown", "latex", "pdf"]
 LangHint = Literal["zh", "en", "mixed"]
 ProfileName = Literal["auto", "academic", "business", "general"]
 

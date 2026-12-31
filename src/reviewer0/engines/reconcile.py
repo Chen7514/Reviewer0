@@ -273,6 +273,103 @@ class ReconcileEngine:
         findings.extend(self._reconcile_prose_with_tables(ctx))
         findings.extend(self._reconcile_sample_sizes(ctx))
         findings.extend(self._reconcile_tables_with_data_sources(ctx))
+        findings.extend(self._reconcile_abstract_with_body(ctx))
+        return findings
+
+    def _reconcile_abstract_with_body(self, ctx: AuditContext) -> list[Finding]:
+        """RECON-008: Flag single-valued metric contradictions between Abstract/Summary and body."""
+        doc = ctx.document
+        src = doc.source_path
+        abs_head_re = re.compile(r"^(?:abstract|executive\s+summary|summary|摘要|核心摘要|执行摘要)\b", re.IGNORECASE)
+        ref_head_re = re.compile(r"^(?:references|bibliography|参考文献)\b", re.IGNORECASE)
+        metric_claim_re = re.compile(
+            r"\b(?P<metric_en>roc[-_\s]?auc|auc|rmse|mae|r2|r²|f1|accuracy|sharpe|revenue|net\s+income|gross\s+margin|net\s+margin)\b"
+            r"\s*(?:=|is|was|of|at|reaches?|achieves?|equals?|to)?\s*"
+            r"(?P<val_en>[+\-]?\d+(?:\.\d+)?)\s*(?P<pct_en>%)?(?!\s*[-–—~]\s*\d)"
+            r"|(?P<metric_zh>准确率|夏普比率|营业收入|营收|净利润|毛利率|净利率)"
+            r"\s*(?:为|达|达到|是|至|=)?\s*"
+            r"(?P<val_zh>[+\-]?\d+(?:\.\d+)?)\s*(?P<pct_zh>%|％)?(?!\s*[-–—~至]\s*\d)",
+            re.IGNORECASE,
+        )
+
+        canon_map = {
+            "roc-auc": "auc", "roc_auc": "auc", "roc auc": "auc",
+            "r²": "r2", "营业收入": "revenue", "营收": "revenue",
+            "准确率": "accuracy", "夏普比率": "sharpe", "净利润": "net income",
+            "毛利率": "gross margin", "净利率": "net margin",
+        }
+
+        abs_paras: list[ParagraphIR] = []
+        body_paras: list[ParagraphIR] = []
+        for p in doc.paragraphs:
+            if p.is_code_block or p.heading_level is not None or not p.text.strip():
+                continue
+            sec_str = " ".join(p.section_path).lower()
+            if any(ref_head_re.match(s.strip()) for s in p.section_path):
+                continue
+            if any(abs_head_re.match(s.strip()) for s in p.section_path) or re.match(
+                r"^(?:abstract|摘要)\s*[:：.]", p.text.strip(), re.IGNORECASE
+            ):
+                abs_paras.append(p)
+            elif "references" not in sec_str:
+                body_paras.append(p)
+
+        if not abs_paras or not body_paras:
+            return []
+
+        def _collect(paras: list[ParagraphIR]) -> dict[str, list[tuple[Decimal, int, bool, str, int, str]]]:
+            buckets: dict[str, list[tuple[Decimal, int, bool, str, int, str]]] = defaultdict(list)
+            for p in paras:
+                norm = normalize_minus(p.text)
+                for m in metric_claim_re.finditer(norm):
+                    raw_m = (m.group("metric_en") or m.group("metric_zh") or "").lower().strip()
+                    key = canon_map.get(raw_m, raw_m)
+                    val_s = m.group("val_en") or m.group("val_zh") or ""
+                    pct = bool(m.group("pct_en") or m.group("pct_zh"))
+                    dec = len(val_s.split(".", 1)[1]) if "." in val_s else 0
+                    disp = f"{val_s}%" if pct else val_s
+                    buckets[key].append((Decimal(val_s), dec, pct, disp, p.index, p.text[:160]))
+            return buckets
+
+        abs_vals = _collect(abs_paras)
+        body_vals = _collect(body_paras)
+        findings: list[Finding] = []
+
+        for key, a_items in abs_vals.items():
+            b_items = body_vals.get(key)
+            if not b_items:
+                continue
+            uniq_a = {(v, pct) for v, _, pct, _, _, _ in a_items}
+            uniq_b = {(v, pct) for v, _, pct, _, _, _ in b_items}
+            if len(uniq_a) != 1 or len(uniq_b) != 1:
+                continue
+            a_val, a_dec, a_pct, a_disp, a_pidx, a_quote = a_items[0]
+            b_val, b_dec, b_pct, b_disp, _b_pidx, _b_quote = b_items[0]
+            if a_pct != b_pct:
+                continue
+            status, _ = _compare_numeric_values(a_val, a_dec, a_pct, b_val, b_dec, b_pct)
+            if status == "match":
+                continue
+            findings.append(
+                Finding(
+                    rule_id="RECON-008",
+                    engine="reconcile",
+                    severity=Severity.CRITICAL,
+                    title="Abstract / summary metric conflicts with main body",
+                    message=(
+                        f"Abstract reports {key.upper()} = {a_disp} (P{a_pidx + 1}), "
+                        f"but the main body reports {b_disp}."
+                    ),
+                    location=Location(source_file=src, paragraph_index=a_pidx),
+                    evidence={
+                        "metric": key,
+                        "observed": a_disp,
+                        "expected": b_disp,
+                        "quoted_text": a_quote,
+                    },
+                    suggestion=f"Synchronize {key.upper()} between Abstract ({a_disp}) and main body ({b_disp}).",
+                )
+            )
         return findings
 
     def _reconcile_prose_with_tables(self, ctx: AuditContext) -> list[Finding]:

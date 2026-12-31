@@ -188,7 +188,7 @@ class HygieneEngine:
 
     def _check_three_line_tables(self, ctx: AuditContext) -> list[Finding]:
         """STYLE-002: Academic three-line table compliance (active only in academic profile)."""
-        if ctx.document.doc_type != "docx" or ctx.profile != "academic":
+        if ctx.document.doc_type not in {"docx", "latex"} or ctx.profile != "academic":
             return []
 
         findings: list[Finding] = []

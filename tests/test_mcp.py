@@ -54,7 +54,7 @@ def test_mcp_initialize_list_tools_and_list_rules() -> None:
     assert rules_resp is not None
     payload = json.loads(rules_resp["result"]["content"][0]["text"])
     assert rules_resp["result"]["isError"] is False
-    assert payload["total_rules"] == 25
+    assert payload["total_rules"] == 27
     assert all(r.get("name_zh") and r.get("summary_zh") for r in payload["rules"])
 
 
@@ -86,6 +86,28 @@ def test_mcp_tool_calls_audit_reconcile_citations_and_errors(tmp_path: Path) -> 
     rule_ids = {f["rule_id"] for f in audit_data["findings"]}
     assert {"MATH-001", "MATH-003", "RECON-005", "CITE-001", "CITE-003", "STYLE-001", "STYLE-002", "STYLE-003"}.issubset(rule_ids)
     assert "markdown_checklist" in audit_data
+
+    # audit_document with disabled_rules suppresses specified rule
+    disabled_resp = handle_jsonrpc_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 16,
+            "method": "tools/call",
+            "params": {
+                "name": "audit_document",
+                "arguments": {
+                    "doc_path": str(docx_path),
+                    "data_paths": [str(csv_path)],
+                    "profile": "academic",
+                    "disabled_rules": ["STYLE-003"],
+                },
+            },
+        }
+    )
+    assert disabled_resp is not None
+    assert disabled_resp["result"]["isError"] is False
+    disabled_data = json.loads(disabled_resp["result"]["content"][0]["text"])
+    assert "STYLE-003" not in {f["rule_id"] for f in disabled_data["findings"]}
 
     # reconcile_table_with_data
     recon_resp = handle_jsonrpc_message(

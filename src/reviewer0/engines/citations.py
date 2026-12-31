@@ -436,6 +436,33 @@ class CitationsEngine:
 
         findings.extend(self._check_float_sequence("Table", declared_tables, referenced_tables, src))
         findings.extend(self._check_float_sequence("Figure", declared_figs, referenced_figs, src))
+        for uref in doc.metadata.get("latex_unknown_refs", []):
+            kind = str(uref.get("kind") or "Table")
+            lbl = str(uref.get("label") or "")
+            key = (kind.lower(), lbl.lower())
+            if not lbl or key in reported_dangling:
+                continue
+            reported_dangling.add(key)
+            p_idx = uref.get("paragraph_index")
+            p_label = f"P{p_idx + 1}" if isinstance(p_idx, int) else "prose"
+            findings.append(
+                Finding(
+                    rule_id="CITE-001",
+                    engine="citations",
+                    severity=Severity.CRITICAL,
+                    title=f"Dangling {kind} cross-reference",
+                    message=(
+                        f"Prose in {p_label} references LaTeX label '{lbl}', "
+                        f"but no matching \\label{{{lbl}}} exists in the document."
+                    ),
+                    location=Location(source_file=src, paragraph_index=p_idx if isinstance(p_idx, int) else None),
+                    evidence={
+                        "referenced_id": lbl,
+                        "quoted_text": str(uref.get("quoted_text") or ""),
+                    },
+                    suggestion=f"Define \\label{{{lbl}}} on the corresponding {kind} or fix the \\ref command.",
+                )
+            )
         return findings
 
     def _check_float_sequence(
@@ -512,6 +539,65 @@ class CitationsEngine:
         src = doc.source_path
         refs = doc.references
         body_paras = self._body_paragraphs(doc)
+
+        # Native LaTeX / BibTeX exact cite-key pairing when \cite{...} keys are present
+        latex_cited: dict[str, int] = doc.metadata.get("latex_cited_keys") or {}
+        if doc.doc_type == "latex" and latex_cited:
+            if not refs:
+                return [
+                    Finding(
+                        rule_id="CITE-003",
+                        engine="citations",
+                        severity=Severity.CRITICAL,
+                        title="In-text BibTeX citations found but bibliography is missing",
+                        message=(
+                            f"Found {len(latex_cited)} LaTeX \\cite key(s), "
+                            "but no .bib file or thebibliography environment was loaded."
+                        ),
+                        location=Location(source_file=src),
+                        evidence={"cited_keys": sorted(latex_cited.keys())[:10]},
+                        suggestion="Attach the companion .bib file or add a thebibliography block.",
+                    )
+                ]
+            findings_bib: list[Finding] = []
+            ref_by_bibkey = {r.cite_key.lower(): r for r in refs if r.cite_key}
+            matched_bib_indices: set[int] = set()
+            for key, p_idx in sorted(latex_cited.items()):
+                ref_hit = ref_by_bibkey.get(key.lower())
+                if ref_hit is not None:
+                    matched_bib_indices.add(ref_hit.index)
+                else:
+                    findings_bib.append(
+                        Finding(
+                            rule_id="CITE-003",
+                            engine="citations",
+                            severity=Severity.CRITICAL,
+                            title="In-text BibTeX citation missing from bibliography",
+                            message=f"LaTeX citation \\cite{{{key}}} (P{p_idx + 1}) has no matching entry in the .bib / bibliography.",
+                            location=Location(source_file=src, paragraph_index=p_idx),
+                            evidence={"cite_key": key, "total_references": len(refs)},
+                            suggestion=f"Add '@...{{{key}, ...}}' to your .bib file or fix the citation key.",
+                        )
+                    )
+            for ref in refs:
+                if ref.index not in matched_bib_indices:
+                    findings_bib.append(
+                        Finding(
+                            rule_id="CITE-003",
+                            engine="citations",
+                            severity=Severity.WARNING,
+                            title="Reference listed in bibliography is never cited in text",
+                            message=f"Reference #{ref.index + 1} ('{ref.raw_text[:80]}...') is never cited in the body.",
+                            location=Location(source_file=src, paragraph_index=ref.paragraph_index),
+                            evidence={
+                                "reference_index": ref.index + 1,
+                                "cite_key": ref.cite_key,
+                                "raw_text": ref.raw_text[:140],
+                            },
+                            suggestion="Cite this reference with \\cite{} or remove it from the .bib file.",
+                        )
+                    )
+            return findings_bib
 
         cited_numeric: dict[str, int] = {}
         cited_author_year: dict[tuple[str, str | None, bool, int, str | None], tuple[int, str]] = {}
